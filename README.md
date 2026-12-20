@@ -45,7 +45,7 @@ The Hand Remote button shows your camera with the hand it sees, and how many fra
 | 👇 Flick down | Scroll up |
 | 🤟 Rock-on sign (hold 1 second) | Lock the remote, so talking with your hands won't trigger anything |
 
-"Hold" means keep the sign still for a moment. Flicks start from a still hand. You can change any of these in the settings.
+"Hold" means keep the sign still for a moment. Flicks start from a still hand. To keep scrolling, flick again right away: bringing your hand back between flicks doesn't count. You can change any of these in the settings.
 
 **Hide the on-screen status** with the switch in the toolbar button, or press `Alt+Shift+B`. `Alt+Shift+H` turns hand control on and off.
 
