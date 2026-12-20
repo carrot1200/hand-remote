@@ -27,13 +27,33 @@ const setEnabled = on => serial(async () => {
 const restart = () => serial(async () => { await closeCamPage(); const S = await getSettings(); if (S.enabled) await openCamPage(); });
 getSettings().then(S => setEnabled(S.enabled)); // also after Chrome starts or the extension is reloaded
 
+// Tabs that were open before the extension was installed or reloaded have no page script yet:
+// add it the first time one is needed, so you don't have to reload them.
+const fixed = new Set();
+chrome.tabs.onUpdated.addListener((id, i) => { if (i.status === 'loading') fixed.delete(id); });
+chrome.tabs.onRemoved.addListener(id => fixed.delete(id));
+async function addScripts(t) {
+  await chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['content.js'] });
+  if (/^https:\/\/([^/]+\.)?netflix\.com\//.test(t.url || ''))
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['netflix-main.js'], world: 'MAIN' });
+}
+async function send(t, msg, opts) {
+  try { return await chrome.tabs.sendMessage(t.id, msg, opts); }
+  catch (e) {
+    if (fixed.has(t.id) || !/Receiving end does not exist/.test(e.message)) return null;
+    fixed.add(t.id);
+    try { await addScripts(t); } catch { return null; } // pages Chrome protects, like chrome:// and the Web Store
+    return chrome.tabs.sendMessage(t.id, msg, opts).catch(() => null);
+  }
+}
+
 // Send to the tab you're looking at. If the page itself has no video, players inside frames get a try.
 async function toTabs(msg) {
   const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!t) return;
-  if (msg.type !== 'act') return chrome.tabs.sendMessage(t.id, msg, { frameId: 0 }).catch(() => {});
-  const r = await chrome.tabs.sendMessage(t.id, msg, { frameId: 0 }).catch(() => null);
-  if (!r?.done) chrome.tabs.sendMessage(t.id, { ...msg, sub: true }).catch(() => {});
+  if (msg.type !== 'act') return send(t, msg, { frameId: 0 });
+  const r = await send(t, msg, { frameId: 0 });
+  if (!r?.done) send(t, { ...msg, sub: true }, {});
 }
 async function openSettingsOnce() {
   const url = chrome.runtime.getURL('setup.html');

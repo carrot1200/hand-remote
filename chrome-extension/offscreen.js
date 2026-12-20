@@ -104,19 +104,21 @@ async function loadModel() {
   try { rec = await make('GPU'); } catch { rec = await make('CPU'); }
 }
 async function openCam() {
-  const want = { width: { ideal: 640 }, height: { ideal: 480 } };
   try {
-    return await navigator.mediaDevices.getUserMedia({ video: S.camera ? { ...want, deviceId: { exact: S.camera } } : want });
+    return await navigator.mediaDevices.getUserMedia({ video: S.camera ? { deviceId: { exact: S.camera } } : true });
   } catch (e) {
-    if (S.camera && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) return navigator.mediaDevices.getUserMedia({ video: want });
+    if (S.camera && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) return navigator.mediaDevices.getUserMedia({ video: true });
     throw e;
   }
 }
+let frames = 0, lastFrame = 0, handAt = 0;
 function process(img, t) {
+  frames++; lastFrame = t;
   let r; try { r = rec.recognizeForVideo(img, t); } catch (e) { console.error(e); return; }
   const lm = r.landmarks?.[0];
   if (wantLm > Date.now()) send({ type: 'lm', lm: lm || null });
   if (!lm) return lost(t);
+  handAt = t;
   const g = r.gestures?.[0]?.[0], name = g && g.score >= .65 && g.categoryName !== 'None' ? g.categoryName : 'None';
   let px = 0, py = 0; for (const i of [0, 5, 9, 13, 17]) { px += lm[i].x; py += lm[i].y; }
   const size = Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y);
@@ -145,7 +147,7 @@ async function loop(track, my) {
 function scheduleRetry() { clearTimeout(retry); retry = setTimeout(startCam, backoff); backoff = Math.min(backoff * 2, 30000); }
 // The webcam was unplugged, the iPhone app restarted, or the computer woke from sleep.
 function camLost() {
-  running = false; runId++; stream?.getTracks().forEach(t => t.stop()); stream = null;
+  running = false; runId++; stream?.getTracks().forEach(t => t.stop()); stream = null; sink.srcObject = null;
   const text = 'The camera stopped. Trying again…';
   status(text); send({ type: 'toast', e: '', text }); scheduleRetry();
 }
@@ -157,7 +159,8 @@ async function startCam() {
     s = await openCam();
     await model();
     if (my !== runId) { s.getTracks().forEach(t => t.stop()); return; }
-    stream = s; running = true; backoff = 2000; hold(null);
+    stream = s; running = true; backoff = 2000; hold(null); lastFrame = performance.now();
+    sink.srcObject = s; sink.play().catch(() => {});
     const track = s.getVideoTracks()[0];
     track.addEventListener('ended', () => { if (my === runId && running) camLost(); });
     loop(track, my);
@@ -174,7 +177,17 @@ async function startCam() {
     if (name !== 'NotAllowedError') scheduleRetry();
   }
 }
-function stopCam() { running = false; runId++; clearTimeout(retry); stream?.getTracks().forEach(t => t.stop()); stream = null; }
+function stopCam() { running = false; runId++; clearTimeout(retry); stream?.getTracks().forEach(t => t.stop()); stream = null; sink.srcObject = null; }
+
+// A playing copy of the camera picture: some cameras only keep sending frames while something shows them.
+const sink = document.createElement('video'); sink.muted = true; sink.playsInline = true; document.body.append(sink);
+// Every second: report frames per second, and restart the camera if the picture froze.
+setInterval(() => {
+  const now = performance.now();
+  send({ type: 'stats', fps: frames, hand: now - handAt < 1000, running });
+  frames = 0;
+  if (running && now - lastFrame > 4000) camLost();
+}, 1000);
 function restartCam() { stopCam(); backoff = 2000; startCam(); }
 navigator.mediaDevices.addEventListener('devicechange', () => { if (!running) { backoff = 2000; startCam(); } });
 addEventListener('pagehide', stopCam);

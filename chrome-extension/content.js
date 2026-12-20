@@ -1,7 +1,12 @@
 // Runs on web pages: does what your hand asked on the video you're watching.
 (() => {
-  if (window.__handRemote) return;
-  window.__handRemote = true;
+  // A working copy is already here. A copy left over from before the extension was reloaded is dead: replace it.
+  const prev = window.__handRemote;
+  if (prev?.alive()) return;
+  try { prev?.stop(); } catch {}
+  const rt = chrome.runtime;
+  let dead = false;
+  window.__handRemote = { alive: () => { try { return !!rt.id; } catch { return false; } }, stop: () => { dead = true; host?.remove(); } };
 
   const S = { bubble: true, toasts: true, enabled: false };
   chrome.storage.local.get(['bubble', 'toasts', 'enabled']).then(s => Object.assign(S, s));
@@ -18,7 +23,9 @@
       host.style.cssText = 'all:initial;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;z-index:2147483647';
       if ('popover' in host) host.popover = 'manual'; // the top layer draws above full-screen players
       const root = host.attachShadow({ mode: 'closed' });
-      root.innerHTML = `<style>
+      // Built without innerHTML: YouTube and other sites block it (Trusted Types).
+      const css = document.createElement('style');
+      css.textContent = `
         *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
         .b{position:fixed;right:20px;bottom:20px;max-width:min(360px,80vw);background:#17121ce6;color:#f6f1f8;border:1px solid #3b2f45;border-radius:14px;padding:10px 14px;font-size:15px;font-weight:600;line-height:1.3;opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s}
         .b.on{opacity:1;transform:none}
@@ -26,8 +33,10 @@
         .t{position:fixed;left:50%;top:18%;transform:translate(-50%,-6px);background:#17121ce8;color:#f6f1f8;border:1px solid #3b2f45;border-radius:16px;padding:14px 22px;font-size:24px;font-weight:700;opacity:0;transition:opacity .2s,transform .2s;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
         .t.on{opacity:1;transform:translate(-50%,0)}
         @media(prefers-reduced-motion:reduce){.b,.t{transition:none}}
-      </style><div class="b"><div class="bt"></div><div class="bar"><i></i></div></div><div class="t"></div>`;
-      bub = root.querySelector('.b'); bubTxt = root.querySelector('.bt'); bubBar = root.querySelector('.bar i'); toast = root.querySelector('.t');
+`;
+      const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids); return n; };
+      bubTxt = el('div', 'bt'); bubBar = el('i'); bub = el('div', 'b', bubTxt, el('div', 'bar', bubBar)); toast = el('div', 't');
+      root.append(css, bub, toast);
     }
     if (host.popover) {
       if (!host.isConnected) document.documentElement.append(host);
@@ -40,7 +49,7 @@
     if (host.parentNode !== parent) parent.append(host);
   }
   // Re-show after entering or leaving full screen so it stays on top.
-  document.addEventListener('fullscreenchange', () => { if (!host) return; if (host.popover && host.matches(':popover-open')) host.hidePopover(); ui(); });
+  document.addEventListener('fullscreenchange', () => { if (dead || !host) return; if (host.popover && host.matches(':popover-open')) host.hidePopover(); ui(); });
   function showBubble(on) { if (bub) bub.classList.toggle('on', on); }
   function say(e, text) {
     if (!S.toasts || !text) return;
@@ -49,11 +58,21 @@
   }
 
   // ---- Finding the video and the site's buttons (also inside shadow roots) ----
-  function deepAll(sel, root = document, out = []) {
-    out.push(...root.querySelectorAll(sel));
-    for (const el of root.querySelectorAll('*')) { const sr = el.shadowRoot || chrome.dom?.openOrClosedShadowRoot?.(el); if (sr) deepAll(sel, sr, out); }
-    return out;
+  // Closed shadow roots are only looked for on custom elements (names with a dash), where players keep them.
+  // chrome.dom throws on anything that isn't an HTML element, like the SVG icons all over Netflix and YouTube.
+  function shadowOf(el) {
+    if (el.shadowRoot) return el.shadowRoot;
+    if (!el.localName.includes('-') || !(el instanceof HTMLElement) || !chrome.dom?.openOrClosedShadowRoot) return null;
+    try { return chrome.dom.openOrClosedShadowRoot(el); } catch { return null; }
   }
+  let roots = null; // the page and every shadow root in it, found once per action
+  function allRoots() {
+    if (roots) return roots;
+    roots = [document];
+    for (let i = 0; i < roots.length; i++) for (const el of roots[i].querySelectorAll('*')) { const sr = shadowOf(el); if (sr) roots.push(sr); }
+    return roots;
+  }
+  const deepAll = sel => allRoots().flatMap(r => [...r.querySelectorAll(sel)]);
   const visible = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden'; };
   function pickVideo() {
     let best = null, area = 0;
@@ -97,6 +116,7 @@
   // Returns the message to show, or null when this frame has nothing to act on.
   async function act(m) {
     const a = m.act;
+    roots = null;
     if (a === 'scrollDown' || a === 'scrollUp') {
       if (window !== top) return null;
       const d = a === 'scrollDown' ? 1 : -1;
@@ -129,11 +149,11 @@
     if (document.visibilityState !== 'visible') return;
     if (m.type === 'act') {
       if (m.sub && window === top) return; // the page already tried; now it's the frames' turn
-      act(m).then(t => {
+      act(m).catch(err => { console.warn('Hand Remote:', err); return null; }).then(t => {
         if (t) say(m.e, t);
         // Nothing here and no frames that could hold a player: say so.
         else if (window === top && !document.querySelector('iframe')) say(m.e, 'No video on this page');
-        reply({ done: !!t });
+        reply({ done: !!t, text: t });
       });
       return true;
     }

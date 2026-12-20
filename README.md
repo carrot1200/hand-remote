@@ -15,7 +15,14 @@ There are two versions:
 4. Click **Load unpacked** and choose the `chrome-extension` folder from the unzipped files.
 5. Click the puzzle-piece icon in Chrome's toolbar and pin **Hand Remote**.
 6. Click the Hand Remote button, then **Turn on**. The first time, a settings tab opens: click **Allow the camera**, allow it, and pick your camera from the list.
-7. Reload any tabs that were already open (like Netflix), so the extension can reach them.
+
+The Hand Remote button shows your camera with the hand it sees, and how many frames a second the camera sends.
+
+### Update to a new version
+
+1. Download the ZIP again and unzip it.
+2. Copy the new `chrome-extension` folder's files over your old ones, in the same folder. This keeps your camera permission and settings.
+3. In `chrome://extensions`, click the round reload arrow on the Hand Remote card.
 
 ### Using an iPhone as the camera
 

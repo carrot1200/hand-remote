@@ -5,12 +5,17 @@
 body{width:320px;padding:16px;display:grid;gap:14px}
 #power{width:100%;min-height:48px;font-size:17px}
 #status{min-height:2.6em;font-weight:600}
+.view{position:relative;aspect-ratio:4/3;background:#000;border-radius:12px;overflow:hidden}
+.view video,.view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.view p{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:12px;color:var(--mute);font-size:14px}
+#stats{font-size:13px;margin-top:6px}
 .small{font-size:13px}
 </style></head>
 <body>
   <h1>Hand Remote</h1>
   <button id="power" class="primary">Turn on</button>
-  <div><div id="status" class="mute">Hand control is off</div><div class="bar"><i id="bar"></i></div></div>
+  <div class="view"><video id="pv" muted playsinline autoplay></video><canvas id="cv"></canvas><p id="pvMsg">Turn on to see the camera</p></div>
+  <div><div id="status" class="mute">Hand control is off</div><div class="bar"><i id="bar"></i></div><div id="stats" class="mute"></div></div>
   <label class="chk"><input type="checkbox" id="bubble"> Show hand status on videos</label>
   <label class="chk"><input type="checkbox" id="toasts"> Show a message when a move works</label>
   <label class="chk"><input type="checkbox" id="locked"> Lock the remote</label>
