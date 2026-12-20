@@ -145,7 +145,7 @@ body.theater #empty{display:none}
         <li><b>Flicks</b> start from a still hand: pause a moment, then flick. Bring your hand back slowly, or drop it out of view.</li>
         <li><b>Rock-on sign</b> (hold a second) locks the remote, so talking with your hands won't pause anything. Do it again to unlock.</li>
         <li><b>Private:</b> hand tracking runs on this device. The camera picture never leaves it.</li>
-        <li><b>iPhone limits:</b> this works only while this page is open on screen. iPhone doesn't let websites or apps control other apps, so it can't scroll TikTok or pause Netflix. Websites also can't change iPhone volume, so use the fist to mute.</li>
+        <li><b>iPhone limits:</b> this works only while this page is open on screen. iPhone doesn't let websites or apps control other apps, so it can't scroll TikTok or pause Netflix. Netflix, Prime Video and Disney+ also refuse to play inside other pages. Websites also can't change iPhone volume, so use the fist to mute.</li>
         <li><b>On a computer</b> keys work too: Space play/pause, arrows jump and scroll, M mute, I skip intro, N next, P previous, F big screen, L lock.</li>
       </ul>
     </section>
@@ -345,14 +345,17 @@ function fireG(id){
 }
 
 // ---- Turning hand positions into moves ----
-const D={names:[],stable:'None',cur:null,since:0,fired:false,rep:0,cool:0,scool:0,hist:[],pend:null,still:null,restAt:null,last:null};
+const D={names:[],stable:'None',cur:null,since:0,fired:false,rep:0,cool:0,scool:0,hist:[],pend:null,still:null,restAt:null,last:null,sp:null,block:null};
 const OPP={Swipe_Up:'Swipe_Down',Swipe_Down:'Swipe_Up',Swipe_Left:'Swipe_Right',Swipe_Right:'Swipe_Left'};
 function step(t,raw,p){
-  // Smooth the sign name: it must win 3 of the last 5 frames.
+  // Smooth the sign name: it must win 4 of the last 6 frames.
   D.lostAt=null;
-  D.names.push(raw);if(D.names.length>5)D.names.shift();
+  D.names.push(raw);if(D.names.length>6)D.names.shift();
   const n={};for(const x of D.names)n[x]=(n[x]||0)+1;
-  for(const k in n)if(n[k]>=3)D.stable=k;
+  for(const k in n)if(n[k]>=4)D.stable=k;
+  // Smooth the palm position so small shakes don't count as movement.
+  const k=D.sp?1-Math.exp(-(t-D.sp.t)/40):1;   // adapts to the frame rate: slow phones get less smoothing
+  p=D.sp=D.sp?{x:D.sp.x+k*(p.x-D.sp.x),y:D.sp.y+k*(p.y-D.sp.y),s:p.s,t}:{...p,t};
   // A flick down fires only if the hand is still in view a moment later (not just dropping away).
   if(D.pend&&t-D.pend.t>=180){fireG(D.pend.id);D.pend=null}
   // Keep about half a second of palm positions (at least 3 frames on slow phones).
@@ -361,36 +364,41 @@ function step(t,raw,p){
   const moving=h.length>1&&Math.hypot(p.x-b.x,p.y-b.y)/Math.max(t-b.t,1)*1000>.2;
   if(moving)D.still=null;else{D.still??=t;if(t-D.still>=150)D.restAt=t}
   // Flicks: a quick move that starts from a resting hand.
-  const a=h[0],dx=p.x-a.x,dy=p.y-a.y,need=S.swipe/100;
+  const a=h[0],dx=p.x-a.x,dy=p.y-a.y,need=Math.max(S.swipe/100,.6*p.s);  // a hand close to the camera must move further
   if(t>=D.scool&&D.restAt!=null&&t-D.restAt<=800){
     let id=null;
     if(Math.abs(dx)>need&&Math.abs(dx)>1.5*Math.abs(dy))id=dx>0?'Swipe_Right':'Swipe_Left';
     else if(Math.abs(dy)>need&&Math.abs(dy)>1.5*Math.abs(dx))id=dy>0?'Swipe_Down':'Swipe_Up';
     if(id){
       D.hist=[{t,x:p.x,y:p.y}];D.restAt=null;D.still=null;D.cur=null;D.cool=t+600;D.scool=t+450;
-      const back=D.last&&OPP[id]===D.last.id&&t-D.last.t<1000;  // the hand coming back after a flick
+      D.block={flick:true};  // whatever sign you're making after a flick won't fire until you drop it
+      const back=D.last&&OPP[id]===D.last.id&&t-D.last.t<1200;  // the hand coming back after a flick
       if(!back){D.last={id,t};if(id==='Swipe_Down')D.pend={id,t};else fireG(id)}
       return hold('hand');
     }
   }
   // Signs: the same sign held still for the hold time.
   const name=D.stable;
+  // A sign that just fired can't fire again until it has been gone for 0.4 s (stops pause-unpause flicker).
+  if(D.block?.flick&&name!=='None'&&t>=D.cool)D.block={id:name,gone:null};
+  if(D.block&&!D.block.flick){if(name===D.block.id)D.block.gone=null;else{D.block.gone??=t;if(t-D.block.gone>=400)D.block=null}}
+  const blocked=D.block?.flick||D.block?.id===name;
   if(name!==D.cur){D.cur=name;D.since=t;D.fired=false}
   if(moving&&!D.fired)D.since=t;
   live(name==='None'?null:name);
   if(name==='None')return hold('hand');
   const act=S.map[name]||'none';
-  if(act==='none'||S.locked&&act!=='lock')return hold(name,0);
+  if(act==='none'||S.locked&&act!=='lock'||blocked&&!D.fired)return hold(name,0);
   const prog=Math.min(1,(t-D.since)/(S.hold*(act==='lock'?2:1)));
   hold(name,t<D.cool?0:prog);
   if(t<D.cool){D.since=t;return}
-  if(!D.fired&&prog>=1){D.fired=true;D.rep=t;D.scool=Math.max(D.scool,t+400);fireG(name)}
+  if(!D.fired&&prog>=1){D.fired=true;D.rep=t;D.scool=Math.max(D.scool,t+400);D.block={id:name,gone:null};fireG(name)}
   else if(D.fired&&REPEAT.has(act)&&t-D.rep>=600){D.rep=t;fireG(name)}
 }
 // Fast flicks can blur the hand for a frame or two, so wait a moment before forgetting it.
 function lost(t){
   D.lostAt??=t;if(t-D.lostAt<250)return;
-  Object.assign(D,{names:[],stable:'None',cur:null,hist:[],pend:null,still:null,restAt:null});live(null);hold(null);
+  Object.assign(D,{names:[],stable:'None',cur:null,hist:[],pend:null,still:null,restAt:null,sp:null,block:null,last:null});live(null);hold(null);
 }
 
 // ---- Camera and hand tracking ----
@@ -450,9 +458,10 @@ function loop(){
   try{r=rec.recognizeForVideo(camVid,t)}catch(e){console.error(e);return}
   const lm=r.landmarks?.[0];draw(lm);
   if(!lm)return lost(t);
-  const g=r.gestures?.[0]?.[0],name=g&&g.score>=.55&&g.categoryName!=='None'?g.categoryName:'None';
+  const g=r.gestures?.[0]?.[0],name=g&&g.score>=.65&&g.categoryName!=='None'?g.categoryName:'None';
   let px=0,py=0;for(const i of [0,5,9,13,17]){px+=lm[i].x;py+=lm[i].y}
-  step(t,name,{x:1-px/5,y:py/5});   // mirrored, so your right is the screen's right
+  const size=Math.hypot(lm[0].x-lm[9].x,lm[0].y-lm[9].y);   // wrist to middle knuckle
+  step(t,name,{x:1-px/5,y:py/5,s:size});   // mirrored, so your right is the screen's right
 }
 
 // ---- Keyboard (computers) ----
