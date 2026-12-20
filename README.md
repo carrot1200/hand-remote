@@ -1,0 +1,56 @@
+# Hand Remote
+
+Control videos with your hand, using a camera. No touching, no remote.
+
+There are two versions:
+
+- **Chrome extension** (`chrome-extension/` folder): works on any website in Chrome on a computer, including Netflix, Prime Video, Disney+ and YouTube.
+- **Web page**: [carrot1200.github.io/hand-remote](https://carrot1200.github.io/hand-remote). Open it on your phone, paste a YouTube link or open a video file, and control it by hand. It can only control videos inside the page itself.
+
+## Install the Chrome extension
+
+1. On this page, click the green **Code** button, then **Download ZIP**. Unzip it.
+2. In Chrome, go to `chrome://extensions`.
+3. Turn on **Developer mode** (top right).
+4. Click **Load unpacked** and choose the `chrome-extension` folder from the unzipped files.
+5. Click the puzzle-piece icon in Chrome's toolbar and pin **Hand Remote**.
+6. Click the Hand Remote button, then **Turn on**. The first time, a settings tab opens: click **Allow the camera**, allow it, and pick your camera from the list.
+7. Reload any tabs that were already open (like Netflix), so the extension can reach them.
+
+### Using an iPhone as the camera
+
+- **Windows:** install an iPhone webcam app on both the phone and the computer, for example Camo or iVCam. Start it on both, then pick it as the camera in Hand Remote's settings.
+- **Mac:** Continuity Camera is built in. Put the iPhone near the Mac and pick the iPhone in Hand Remote's settings.
+
+## Which move does what
+
+| Move | Does |
+|---|---|
+| ✋ Open hand (hold) | Play / pause |
+| ✌️ Peace sign (hold) | Presses the site's **Skip Intro**, **Skip Recap** or "Previously on" **Skip** button (and YouTube's Skip Ad) |
+| ☝️ Point up (hold) | Next episode |
+| ✊ Fist (hold) | Mute / unmute |
+| 👍 Thumb up (hold) | Volume up (keeps going while you hold) |
+| 👎 Thumb down (hold) | Volume down |
+| 👉 Flick right | Jump ahead 10 seconds |
+| 👈 Flick left | Jump back 10 seconds |
+| 👆 Flick up | Scroll down |
+| 👇 Flick down | Scroll up |
+| 🤟 Rock-on sign (hold 1 second) | Lock the remote, so talking with your hands won't trigger anything |
+
+"Hold" means keep the sign still for a moment. Flicks start from a still hand. You can change any of these in the settings.
+
+**Hide the on-screen status** with the switch in the toolbar button, or press `Alt+Shift+B`. `Alt+Shift+H` turns hand control on and off.
+
+## Privacy
+
+Hand tracking runs on your own computer or phone. Nothing from the camera is uploaded anywhere.
+
+## Limits
+
+- On an iPhone or iPad, no website or app can control other apps (like the Netflix app) or keep the camera running in the background. That's why the phone version only controls videos inside its own page.
+- Sites can change their buttons. If Skip Intro or Next Episode stops working on a site, that site probably changed its page.
+
+## Credits
+
+Hand tracking uses Google's [MediaPipe](https://ai.google.dev/edge/mediapipe) gesture recognizer (Apache 2.0, see `chrome-extension/lib/LICENSE`).

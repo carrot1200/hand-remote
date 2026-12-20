@@ -1,0 +1,149 @@
+// Runs on web pages: does what your hand asked on the video you're watching.
+(() => {
+  if (window.__handRemote) return;
+  window.__handRemote = true;
+
+  const S = { bubble: true, toasts: true, enabled: false };
+  chrome.storage.local.get(['bubble', 'toasts', 'enabled']).then(s => Object.assign(S, s));
+  chrome.storage.onChanged.addListener(c => {
+    for (const k in c) S[k] = c[k].newValue;
+    if (!S.bubble || !S.enabled) showBubble(false);
+  });
+
+  // ---- On-screen bubble and messages (in a shadow root so sites can't restyle them) ----
+  let host, bub, bubTxt, bubBar, toast, tt, bt;
+  function ui() {
+    if (!host) {
+      host = document.createElement('div');
+      host.style.cssText = 'all:initial;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;z-index:2147483647';
+      if ('popover' in host) host.popover = 'manual'; // the top layer draws above full-screen players
+      const root = host.attachShadow({ mode: 'closed' });
+      root.innerHTML = `<style>
+        *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+        .b{position:fixed;right:20px;bottom:20px;max-width:min(360px,80vw);background:#17121ce6;color:#f6f1f8;border:1px solid #3b2f45;border-radius:14px;padding:10px 14px;font-size:15px;font-weight:600;line-height:1.3;opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s}
+        .b.on{opacity:1;transform:none}
+        .bar{height:6px;border-radius:3px;background:#3b2f45;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#ff6a4d}
+        .t{position:fixed;left:50%;top:18%;transform:translate(-50%,-6px);background:#17121ce8;color:#f6f1f8;border:1px solid #3b2f45;border-radius:16px;padding:14px 22px;font-size:24px;font-weight:700;opacity:0;transition:opacity .2s,transform .2s;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
+        .t.on{opacity:1;transform:translate(-50%,0)}
+        @media(prefers-reduced-motion:reduce){.b,.t{transition:none}}
+      </style><div class="b"><div class="bt"></div><div class="bar"><i></i></div></div><div class="t"></div>`;
+      bub = root.querySelector('.b'); bubTxt = root.querySelector('.bt'); bubBar = root.querySelector('.bar i'); toast = root.querySelector('.t');
+    }
+    if (host.popover) {
+      if (!host.isConnected) document.documentElement.append(host);
+      if (!host.matches(':popover-open')) host.showPopover();
+      return;
+    }
+    // Older Chrome: in full screen only the full-screen element is drawn, so move inside it.
+    const fs = document.fullscreenElement;
+    const parent = fs && fs.tagName !== 'VIDEO' ? fs : document.documentElement;
+    if (host.parentNode !== parent) parent.append(host);
+  }
+  // Re-show after entering or leaving full screen so it stays on top.
+  document.addEventListener('fullscreenchange', () => { if (!host) return; if (host.popover && host.matches(':popover-open')) host.hidePopover(); ui(); });
+  function showBubble(on) { if (bub) bub.classList.toggle('on', on); }
+  function say(e, text) {
+    if (!S.toasts || !text) return;
+    ui(); toast.textContent = (e ? e + '  ' : '') + text; toast.classList.add('on');
+    clearTimeout(tt); tt = setTimeout(() => toast.classList.remove('on'), 1300);
+  }
+
+  // ---- Finding the video and the site's buttons (also inside shadow roots) ----
+  function deepAll(sel, root = document, out = []) {
+    out.push(...root.querySelectorAll(sel));
+    for (const el of root.querySelectorAll('*')) { const sr = el.shadowRoot || chrome.dom?.openOrClosedShadowRoot?.(el); if (sr) deepAll(sel, sr, out); }
+    return out;
+  }
+  const visible = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden'; };
+  function pickVideo() {
+    let best = null, area = 0;
+    for (const v of deepAll('video')) {
+      const r = v.getBoundingClientRect(), a = r.width * r.height;
+      if (v.readyState > 0 && a > area) { best = v; area = a; }
+    }
+    return best;
+  }
+  const SKIP_SEL = ['[data-uia="player-skip-intro"]', '[data-uia="player-skip-recap"]', '[data-uia="player-skip-preplay"]',
+    '.atvwebplayersdk-skipelement-button', '.skip__button', '[data-testid="skip-intro-button"]', '[data-testid="skip-recap-button"]',
+    '.ytp-skip-ad-button', '.ytp-ad-skip-button', '.ytp-ad-skip-button-modern'];
+  const SKIP_TXT = /^\s*(skip|pular|saltar|omitir|passer|ignorer|überspringen|salta)\b/i;
+  const NEXT_SEL = ['[data-uia="next-episode-seamless-button"]', '[data-uia="next-episode-seamless-button-draining"]', '[data-uia="control-next"]',
+    '.atvwebplayersdk-nextupcard-button', '[data-testid="up-next-play-button"]', '.ytp-next-button'];
+  const NEXT_TXT = /next episode|próximo episódio|siguiente episodio|épisode suivant|nächste folge|prossimo episodio/i;
+  // Known buttons first; otherwise a button with the right words that sits on top of the video.
+  function findButton(sels, txt) {
+    for (const s of sels) for (const el of deepAll(s)) if (visible(el)) return el;
+    const v = pickVideo(), vr = v?.getBoundingClientRect();
+    const onVideo = el => { if (!vr) return false; const r = el.getBoundingClientRect(); return r.left < vr.right && r.right > vr.left && r.top < vr.bottom && r.bottom > vr.top; };
+    for (const el of deepAll('button,[role="button"]')) if (visible(el) && onVideo(el) && txt.test(el.textContent || el.getAttribute('aria-label') || '')) return el;
+    return null;
+  }
+
+  // ---- Jumping (Netflix needs its own player for this) ----
+  function netflixSeek(d) {
+    return new Promise(res => {
+      const id = Math.random();
+      const on = e => { if (e.source === window && e.data?.hrReply === id) { removeEventListener('message', on); res(e.data.ok); } };
+      addEventListener('message', on); postMessage({ hrCmd: 'seek', d, id }, '*');
+      setTimeout(() => { removeEventListener('message', on); res(false); }, 600);
+    });
+  }
+  async function jump(v, d) {
+    if (location.hostname.endsWith('netflix.com') && await netflixSeek(d)) return;
+    v.currentTime = Math.max(0, Math.min(v.currentTime + d, (v.duration || Infinity) - 1));
+  }
+  const SPEEDS = [1, 1.25, 1.5, 2, .75];
+
+  // Returns the message to show, or null when this frame has nothing to act on.
+  async function act(m) {
+    const a = m.act;
+    if (a === 'scrollDown' || a === 'scrollUp') {
+      if (window !== top) return null;
+      const d = a === 'scrollDown' ? 1 : -1;
+      scrollBy({ top: d * innerHeight * .6, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      return d > 0 ? 'Scrolled down' : 'Scrolled up';
+    }
+    if (a === 'intro') { const b = findButton(SKIP_SEL, SKIP_TXT); if (b) { b.click(); return 'Skipped'; } }
+    if (a === 'next') { const b = findButton(NEXT_SEL, NEXT_TXT); if (b) { b.click(); return 'Next episode'; } }
+    const v = pickVideo();
+    if (!v) return null;
+    if (a === 'intro') return 'No Skip button on screen right now';
+    if (a === 'next') return 'No next episode button right now';
+    switch (a) {
+      case 'toggle': if (v.paused) { await v.play().catch(() => {}); return 'Playing'; } v.pause(); return 'Paused';
+      case 'play': await v.play().catch(() => {}); return 'Playing';
+      case 'pause': v.pause(); return 'Paused';
+      case 'mute': v.muted = !v.muted; return v.muted ? 'Muted' : 'Sound on';
+      case 'volUp': case 'volDown': {
+        v.muted = false; v.volume = Math.max(0, Math.min(1, Math.round(v.volume * 10 + (a === 'volUp' ? 1 : -1)) / 10));
+        return `Volume ${Math.round(v.volume * 100)}%`;
+      }
+      case 'fwd': await jump(v, m.step); return `+${m.step}s`;
+      case 'back': await jump(v, -m.step); return `−${m.step}s`;
+      case 'speed': { const r = SPEEDS[(SPEEDS.indexOf(v.playbackRate) + 1) % SPEEDS.length]; v.playbackRate = r; return `Speed ${r}×`; }
+    }
+    return '';
+  }
+
+  chrome.runtime.onMessage.addListener((m, _s, reply) => {
+    if (document.visibilityState !== 'visible') return;
+    if (m.type === 'act') {
+      if (m.sub && window === top) return; // the page already tried; now it's the frames' turn
+      act(m).then(t => {
+        if (t) say(m.e, t);
+        // Nothing here and no frames that could hold a player: say so.
+        else if (window === top && !document.querySelector('iframe')) say(m.e, 'No video on this page');
+        reply({ done: !!t });
+      });
+      return true;
+    }
+    else if (m.type === 'toast') say(m.e, m.text);
+    else if (m.type === 'status') {
+      if (!S.bubble || !S.enabled) return showBubble(false);
+      if (!m.hand) { clearTimeout(bt); bt = setTimeout(() => showBubble(false), 1500); return; }
+      ui(); clearTimeout(bt);
+      bubTxt.textContent = m.text; bubBar.style.width = (m.prog * 100).toFixed(1) + '%'; showBubble(true);
+      bt = setTimeout(() => showBubble(false), 2500);
+    }
+  });
+})();

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hand Remote</title>
+<link rel="stylesheet" href="style.css">
+<style>
+body{width:320px;padding:16px;display:grid;gap:14px}
+#power{width:100%;min-height:48px;font-size:17px}
+#status{min-height:2.6em;font-weight:600}
+.small{font-size:13px}
+</style></head>
+<body>
+  <h1>Hand Remote</h1>
+  <button id="power" class="primary">Turn on</button>
+  <div><div id="status" class="mute">Hand control is off</div><div class="bar"><i id="bar"></i></div></div>
+  <label class="chk"><input type="checkbox" id="bubble"> Show hand status on videos</label>
+  <label class="chk"><input type="checkbox" id="toasts"> Show a message when a move works</label>
+  <label class="chk"><input type="checkbox" id="locked"> Lock the remote</label>
+  <button id="setup">Camera and moves…</button>
+  <p class="mute small">Shortcuts: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> on/off, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> hide the status.</p>
+  <script type="module" src="popup.js"></script>
+</body></html>
