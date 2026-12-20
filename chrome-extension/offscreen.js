@@ -2,6 +2,7 @@
 import { FilesetResolver, GestureRecognizer } from './lib/vision_bundle.mjs';
 import { GESTURES, label, REPEAT } from './shared.js';
 import { makeDetector } from './detector.js';
+import { pose, makePointer } from './poses.js';
 
 const G = Object.fromEntries(GESTURES.map(g => [g.id, g]));
 const send = m => chrome.runtime.sendMessage(m).catch(() => {});
@@ -31,7 +32,7 @@ function hold(name, prog = 0) {
 const unlockHint = () => { const g = GESTURES.find(x => S.map[x.id] === 'lock'); return g ? `Hold ${g.e} to unlock` : 'Unlock from the toolbar button'; };
 function fireG(id) {
   const g = G[id], a = S.map[id] || 'none';
-  if (a === 'none') return;
+  if (a === 'none' || a === 'pointer') return;
   if (a === 'lock') {
     S.locked = !S.locked; send({ type: 'setLocked', locked: S.locked });
     return send({ type: 'toast', e: g.e, text: S.locked ? 'Remote locked' : 'Remote unlocked' });
@@ -42,6 +43,17 @@ function fireG(id) {
 
 // ---- Turning hand positions into moves ----
 const det = makeDetector({ settings: () => S, fire: fireG, hold, repeat: REPEAT });
+
+// ---- The mouse pointer: point to move it, pinch to click. Flicks and signs rest meanwhile. ----
+const ptr = makePointer();
+let ptrAt = 0, ptrSent = 0;
+function pointerFrame(t, ps) {
+  ptrAt = t;
+  const r = ptr.move(t, ps);
+  if (r.click || t - ptrSent >= 33) { ptrSent = t; send({ type: 'pointer', on: true, x: r.x, y: r.y, click: r.click, down: r.pinched }); }
+  status(r.pinched ? '☝️ Click' : '☝️ Pointer: move your hand, pinch to click', 0, true);
+}
+function pointerOff() { ptr.stop(); send({ type: 'pointer', on: false }); det.reset(); }
 
 // ---- Camera ----
 async function loadModel() {
@@ -67,11 +79,17 @@ function process(img, t) {
   let r; try { r = rec.recognizeForVideo(img, t); } catch (e) { console.error(e); return; }
   const lm = r.landmarks?.[0];
   if (wantLm > Date.now()) send({ type: 'lm', lm: lm || null });
-  if (!lm) return det.lost(t);
+  if (!lm) { if (ptr.on && t - ptrAt > 300) pointerOff(); return det.lost(t); }
   handAt = t;
-  const g = r.gestures?.[0]?.[0], name = g && g.score >= .65 && g.categoryName !== 'None' ? g.categoryName : 'None';
   // Measure in picture heights, so moves are the same size across and up and down.
   const ar = (img.displayWidth || img.videoWidth || 4) / (img.displayHeight || img.videoHeight || 3);
+  const g = r.gestures?.[0]?.[0], ps = pose(lm, ar);
+  let name = g && g.score >= .65 && g.categoryName !== 'None' ? g.categoryName : 'None';
+  // Our own shapes win, except a plain point, which only fills in when the recogniser saw nothing.
+  if (ps.name && (ps.name !== 'Pointing_Up' || name === 'None')) name = ps.name;
+  // Pointing (or pinching while pointing) drives the pointer; a short wobble doesn't end it.
+  if (!S.locked && (S.map[name] === 'pointer' || ptr.on && ps.pinch < .45 && ps.threeFolded)) return pointerFrame(t, ps);
+  if (ptr.on) { if (t - ptrAt < 300) return; pointerOff(); }
   let px = 0, py = 0; for (const i of [0, 5, 9, 13, 17]) { px += lm[i].x; py += lm[i].y; }
   const size = Math.hypot((lm[0].x - lm[9].x) * ar, lm[0].y - lm[9].y);
   det.step(t, name, { x: (1 - px / 5) * ar, y: py / 5, s: size }); // mirrored, so your right is the screen's right

@@ -16,7 +16,7 @@
   });
 
   // ---- On-screen bubble and messages (in a shadow root so sites can't restyle them) ----
-  let host, bub, bubTxt, bubBar, toast, tt, bt;
+  let host, bub, bubTxt, bubBar, toast, cur, tt, bt, ct;
   function ui() {
     if (!host) {
       host = document.createElement('div');
@@ -32,11 +32,13 @@
         .bar{height:6px;border-radius:3px;background:#3b2f45;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#ff6a4d}
         .t{position:fixed;left:50%;top:18%;transform:translate(-50%,-6px);background:#17121ce8;color:#f6f1f8;border:1px solid #3b2f45;border-radius:16px;padding:14px 22px;font-size:24px;font-weight:700;opacity:0;transition:opacity .2s,transform .2s;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
         .t.on{opacity:1;transform:translate(-50%,0)}
+        .c{position:fixed;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:3px solid #ff6a4d;background:#ff6a4d40;box-shadow:0 0 0 2px #17121cb0;opacity:0;transition:opacity .15s,width .1s,height .1s,margin .1s}
+        .c.on{opacity:1}.c.down{width:18px;height:18px;margin:-9px 0 0 -9px;background:#ff6a4d}
         @media(prefers-reduced-motion:reduce){.b,.t{transition:none}}
 `;
       const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids); return n; };
-      bubTxt = el('div', 'bt'); bubBar = el('i'); bub = el('div', 'b', bubTxt, el('div', 'bar', bubBar)); toast = el('div', 't');
-      root.append(css, bub, toast);
+      bubTxt = el('div', 'bt'); bubBar = el('i'); bub = el('div', 'b', bubTxt, el('div', 'bar', bubBar)); toast = el('div', 't'); cur = el('div', 'c');
+      root.append(css, bub, toast, cur);
     }
     if (host.popover) {
       if (!host.isConnected) document.documentElement.append(host);
@@ -55,6 +57,37 @@
     if (!S.toasts || !text) return;
     ui(); toast.textContent = (e ? e + '  ' : '') + text; toast.classList.add('on');
     clearTimeout(tt); tt = setTimeout(() => toast.classList.remove('on'), 1300);
+  }
+
+  // ---- The hand's mouse pointer ----
+  // The element under a point, looking inside shadow roots too.
+  function under(x, y) {
+    let el = document.elementFromPoint(x, y);
+    for (let i = 0; el?.shadowRoot && i < 20; i++) { const e = el.shadowRoot.elementFromPoint(x, y); if (!e || e === el) break; el = e; }
+    return el;
+  }
+  const mouse = (el, type, x, y, Ev = MouseEvent) => el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, composed: true, view: window,
+    clientX: x, clientY: y, button: 0, buttons: /down/.test(type) ? 1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+  let hover = null, movedAt = 0;
+  function pointer(m) {
+    if (!m.on || !S.enabled) { cur?.classList.remove('on'); return; }
+    ui();
+    const x = m.x * innerWidth, y = m.y * innerHeight;
+    cur.style.transform = `translate(${x}px,${y}px)`; cur.classList.add('on'); cur.classList.toggle('down', !!m.down);
+    clearTimeout(ct); ct = setTimeout(() => cur.classList.remove('on'), 1500);
+    const el = under(x, y), now = performance.now();
+    if (!el) return;
+    // Moving over things, so menus open and video players show their controls.
+    if (el !== hover) {
+      if (hover) { mouse(hover, 'pointerout', x, y, PointerEvent); mouse(hover, 'mouseout', x, y); }
+      mouse(el, 'pointerover', x, y, PointerEvent); mouse(el, 'mouseover', x, y); hover = el;
+    }
+    if (now - movedAt > 60 || m.click) { movedAt = now; mouse(el, 'pointermove', x, y, PointerEvent); mouse(el, 'mousemove', x, y); }
+    if (m.click) {
+      mouse(el, 'pointerdown', x, y, PointerEvent); mouse(el, 'mousedown', x, y);
+      el.closest?.('a,button,input,select,textarea,[tabindex],[contenteditable]')?.focus?.({ preventScroll: true });
+      mouse(el, 'pointerup', x, y, PointerEvent); mouse(el, 'mouseup', x, y); mouse(el, 'click', x, y);
+    }
   }
 
   // ---- Finding the video and the site's buttons (also inside shadow roots) ----
@@ -158,6 +191,7 @@
       return true;
     }
     else if (m.type === 'toast') say(m.e, m.text);
+    else if (m.type === 'pointer') pointer(m);
     else if (m.type === 'status') {
       if (!S.bubble || !S.enabled) return showBubble(false);
       if (!m.hand) { clearTimeout(bt); bt = setTimeout(() => showBubble(false), 1500); return; }

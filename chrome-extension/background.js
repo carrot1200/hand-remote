@@ -55,6 +55,32 @@ async function toTabs(msg) {
   const r = await send(t, msg, { frameId: 0 });
   if (!r?.done) send(t, { ...msg, sub: true }, {});
 }
+// Moves that work on Chrome itself rather than on the page.
+const before = {}; // each window's size before full screen
+const BROWSER = {
+  async fullscreen(m) {
+    const w = await chrome.windows.getLastFocused();
+    const full = w.state === 'fullscreen';
+    if (!full) before[w.id] = w.state === 'minimized' ? 'maximized' : w.state;
+    await chrome.windows.update(w.id, { state: full ? before[w.id] || 'maximized' : 'fullscreen' });
+    return full ? 'Full screen off' : 'Full screen';
+  },
+  async nextTab(m, d = 1) {
+    const tabs = await chrome.tabs.query({ lastFocusedWindow: true });
+    if (tabs.length < 2) return 'Only one tab open';
+    const i = tabs.findIndex(t => t.active), t = tabs[(i + d + tabs.length) % tabs.length];
+    await chrome.tabs.update(t.id, { active: true });
+    await new Promise(r => setTimeout(r, 150)); // let the tab come to the front before showing the message
+    return `Tab ${t.index + 1} of ${tabs.length}`;
+  },
+  prevTab(m) { return BROWSER.nextTab(m, -1); },
+};
+async function browserAct(m) {
+  let text;
+  try { text = await BROWSER[m.act](m); } catch (e) { text = 'Couldn’t do that here'; console.warn(e); }
+  toTabs({ type: 'toast', e: m.e, text });
+}
+
 async function openSettingsOnce() {
   const url = chrome.runtime.getURL('setup.html');
   const open = await chrome.runtime.getContexts({ contextTypes: ['TAB'] });
@@ -63,7 +89,8 @@ async function openSettingsOnce() {
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   switch (m.type) {
-    case 'status': case 'act': case 'toast': toTabs(m); break;
+    case 'act': if (BROWSER[m.act]) browserAct(m); else toTabs(m); break;
+    case 'status': case 'toast': case 'pointer': toTabs(m); break;
     case 'getSettings': getSettings().then(reply); return true;
     case 'setLocked': chrome.storage.local.set({ locked: m.locked }); break;
     case 'enable': setEnabled(m.on).then(() => reply(true)); return true;

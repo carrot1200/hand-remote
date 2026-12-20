@@ -35,10 +35,13 @@ The Hand Remote button shows your camera with the hand it sees, and how many fra
 |---|---|
 | ✋ Open hand (hold) | Play / pause |
 | ✌️ Peace sign (hold) | Presses the site's **Skip Intro**, **Skip Recap** or "Previously on" **Skip** button (and YouTube's Skip Ad) |
-| ☝️ Point up (hold) | Next episode |
+| ☝️ Point and move your hand | Moves a pointer on the page. **Pinch** thumb and index finger together to click (for example on Next Episode) |
 | ✊ Fist (hold) | Mute / unmute |
 | 👍 Thumb up (hold) | Volume up (keeps going while you hold) |
 | 👎 Thumb down (hold) | Volume down |
+| 👍 Thumb out to your right, like hitchhiking (hold) | Next tab |
+| 👍 Thumb out to your left (hold) | Previous tab |
+| 👌 OK sign (hold) | Full screen on / off |
 | 👉 Flick right | Jump ahead 10 seconds |
 | 👈 Flick left | Jump back 10 seconds |
 | 👆 Flick up | Scroll down |
@@ -46,6 +49,8 @@ The Hand Remote button shows your camera with the hand it sees, and how many fra
 | 🤟 Rock-on sign (hold 1 second) | Lock the remote, so talking with your hands won't trigger anything |
 
 "Hold" means keep the sign still for a moment. Flicks start from a still hand. To keep scrolling, flick again right away: bringing your hand back between flicks doesn't count. You can change any of these in the settings.
+
+The pointer works inside web pages, not on Chrome's own buttons or other apps: an extension can't move the real mouse. Full screen works like pressing F11.
 
 **Hide the on-screen status** with the switch in the toolbar button, or press `Alt+Shift+B`. `Alt+Shift+H` turns hand control on and off.
 
