@@ -1,7 +1,7 @@
 // Things the background, the camera page and the settings page all use.
 export const GESTURES = [
   { id: 'Open_Palm', e: '✋', name: 'Open hand', how: 'Flat hand facing the camera, held still', def: 'toggle' },
-  { id: 'Victory', e: '✌️', name: 'Peace sign', how: 'Index and middle finger up', def: 'intro' },
+  { id: 'Victory', e: '✌️', name: 'Peace sign', how: 'Index and middle finger up, spread apart in a V', def: 'intro' },
   { id: 'Pointing_Up', e: '☝️', name: 'Point', how: 'Only your index finger out. Move your hand to move the pointer; pinch thumb and finger to click', def: 'pointer' },
   { id: 'Closed_Fist', e: '✊', name: 'Fist', how: 'Close your hand', def: 'mute' },
   { id: 'Thumb_Up', e: '👍', name: 'Thumb up', how: 'Keep holding to keep turning it up', def: 'volUp' },
@@ -9,10 +9,14 @@ export const GESTURES = [
   { id: 'Thumb_Right', e: '👍', name: 'Thumb to the right', how: 'Fist with the thumb out to your right, like hitchhiking', def: 'nextTab' },
   { id: 'Thumb_Left', e: '👍', name: 'Thumb to the left', how: 'Fist with the thumb out to your left', def: 'prevTab' },
   { id: 'OK_Sign', e: '👌', name: 'OK sign', how: 'Thumb and index tips touching, other fingers up', def: 'fullscreen' },
-  { id: 'Swipe_Right', e: '👉', name: 'Flick right', how: 'Quick sweep to your right from a still hand', def: 'fwd' },
-  { id: 'Swipe_Left', e: '👈', name: 'Flick left', how: 'Quick sweep to your left from a still hand', def: 'back' },
-  { id: 'Swipe_Up', e: '👆', name: 'Flick up', how: 'Like swiping a phone screen up', def: 'scrollDown' },
-  { id: 'Swipe_Down', e: '👇', name: 'Flick down', how: 'Like swiping a phone screen down', def: 'scrollUp' },
+  { id: 'Two_Up', e: '👆', name: 'Finger gun up', how: 'Index and middle finger out and together, like a finger gun, pointing up. Keep holding to keep going', def: 'scrollUp' },
+  { id: 'Two_Down', e: '👇', name: 'Finger gun down', how: 'Finger gun pointing down. Keep holding to keep going', def: 'scrollDown' },
+  { id: 'Two_Left', e: '👈', name: 'Finger gun left', how: 'Finger gun pointing to your left. Keep holding to keep going', def: 'back' },
+  { id: 'Two_Right', e: '👉', name: 'Finger gun right', how: 'Finger gun pointing to your right. Keep holding to keep going', def: 'fwd' },
+  { id: 'Swipe_Right', e: '➡️', name: 'Flick right', how: 'Quick sweep to your right from a still hand', def: 'fwd' },
+  { id: 'Swipe_Left', e: '⬅️', name: 'Flick left', how: 'Quick sweep to your left from a still hand', def: 'back' },
+  { id: 'Swipe_Up', e: '⬆️', name: 'Flick up', how: 'Like swiping a phone screen up', def: 'scrollDown' },
+  { id: 'Swipe_Down', e: '⬇️', name: 'Flick down', how: 'Like swiping a phone screen down', def: 'scrollUp' },
   { id: 'ILoveYou', e: '🤟', name: 'Rock-on sign', how: 'Thumb, index and pinky out. Hold 1 second', def: 'lock' },
 ];
 
@@ -38,7 +42,7 @@ export const ACTS = {
   lock: () => 'Lock / unlock remote',
 };
 export const label = (a, S) => (ACTS[a] || ACTS.none)(S);
-export const REPEAT = new Set(['volUp', 'volDown', 'fwd', 'back']);
+export const REPEAT = new Set(['volUp', 'volDown', 'fwd', 'back', 'scrollDown', 'scrollUp']);
 
 export const DEFAULTS = {
   map: Object.fromEntries(GESTURES.map(g => [g.id, g.def])),

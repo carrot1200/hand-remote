@@ -23,6 +23,13 @@ export function pose(lm, ar) {
     // Thumb out to the side, fingers closed (like hitchhiking).
     const a = P(2), b = P(4), vx = b.x - a.x, vy = b.y - a.y;
     if (Math.hypot(vx, vy) > .45 * size && Math.abs(vx) > 1.6 * Math.abs(vy) && d(4, 5) > .55 * size) name = vx > 0 ? 'Thumb_Right' : 'Thumb_Left';
+  } else if (index && middle && folded(16, 14) && folded(20, 18)) {
+    // Two fingers held together like a finger gun (spread apart, it's the peace sign): the way they point.
+    if (d(8, 12) < 1.45 * d(5, 9)) {
+      const a = P(5), b = P(9), u = P(8), v = P(12), sx = u.x + v.x - a.x - b.x, sy = u.y + v.y - a.y - b.y;
+      if (Math.abs(sx) > 1.3 * Math.abs(sy)) name = sx > 0 ? 'Two_Right' : 'Two_Left';
+      else if (Math.abs(sy) > 1.3 * Math.abs(sx)) name = sy < 0 ? 'Two_Up' : 'Two_Down';
+    }
   } else if (index && threeFolded) name = 'Pointing_Up'; // pointing any way counts as pointing
   return { name, pinch, threeFolded, tip: P(8), size };
 }

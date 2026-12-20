@@ -44,7 +44,7 @@ Then pointing moves the real mouse, a pinch is a real click, and holding the pin
 | Move | Does |
 |---|---|
 | ✋ Open hand (hold) | Play / pause |
-| ✌️ Peace sign (hold) | Presses the site's **Skip Intro**, **Skip Recap** or "Previously on" **Skip** button (and YouTube's Skip Ad) |
+| ✌️ Peace sign, fingers spread in a V (hold) | Presses the site's **Skip Intro**, **Skip Recap** or "Previously on" **Skip** button (and YouTube's Skip Ad) |
 | ☝️ Point and move your hand | Moves a pointer on the page. **Pinch** thumb and index finger together to click (for example on Next Episode) |
 | ✊ Fist (hold) | Mute / unmute |
 | 👍 Thumb up (hold) | Volume up (keeps going while you hold) |
@@ -52,13 +52,17 @@ Then pointing moves the real mouse, a pinch is a real click, and holding the pin
 | 👍 Thumb out to your right, like hitchhiking (hold) | Next tab |
 | 👍 Thumb out to your left (hold) | Previous tab |
 | 👌 OK sign (hold) | Full screen on / off |
-| 👉 Flick right | Jump ahead 10 seconds |
-| 👈 Flick left | Jump back 10 seconds |
-| 👆 Flick up | Scroll down |
-| 👇 Flick down | Scroll up |
+| 👆 Finger gun pointing up: index and middle finger out and held together (hold) | Scroll up (keeps going while you hold) |
+| 👇 Finger gun pointing down (hold) | Scroll down (keeps going) |
+| 👈 Finger gun pointing to your left (hold) | Jump back 10 seconds (keeps going) |
+| 👉 Finger gun pointing to your right (hold) | Jump ahead 10 seconds (keeps going) |
+| ➡️ Flick right | Jump ahead 10 seconds |
+| ⬅️ Flick left | Jump back 10 seconds |
+| ⬆️ Flick up | Scroll down |
+| ⬇️ Flick down | Scroll up |
 | 🤟 Rock-on sign (hold 1 second) | Lock the remote, so talking with your hands won't trigger anything |
 
-"Hold" means keep the sign still for a moment. Flicks start from a still hand. To keep scrolling, flick again right away: bringing your hand back between flicks doesn't count. You can change any of these in the settings.
+"Hold" means keep the sign still for a moment. Flicks start from a still hand. To keep scrolling, flick again right away: bringing your hand back between flicks doesn't count. The finger gun and the peace sign use the same two fingers: together is the gun, spread apart is the peace sign. You can change any of these in the settings.
 
 Without the Windows helper, the pointer works inside web pages only, not on Chrome's own buttons or other apps (an extension can't move the real mouse by itself). Full screen works like pressing F11.
 
