@@ -73,3 +73,16 @@ setInterval(() => chrome.runtime.sendMessage({ type: 'want-lm' }).catch(() => {}
 chrome.runtime.sendMessage({ type: 'want-lm' }).catch(() => {});
 
 cards(); fields();
+
+// ---- The Windows mouse helper ----
+$('extId').textContent = chrome.runtime.id;
+async function checkHelper() {
+  $('natState').textContent = 'Checking…';
+  const r = await chrome.runtime.sendMessage({ type: 'nativeStatus' }).catch(() => null);
+  $('natState').textContent = r?.ok ? 'Connected: pointing moves the real mouse.'
+    : /not found/i.test(r?.err || '') ? 'Not set up yet: pointing works inside web pages only.'
+    : /forbidden/i.test(r?.err || '') ? 'The helper is set up for a different copy of Hand Remote. Run install.bat again from this one.'
+    : `Not connected${r?.err ? ': ' + r.err : ''}.`;
+}
+$('natCheck').onclick = checkHelper;
+checkHelper();

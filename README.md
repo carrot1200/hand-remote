@@ -24,6 +24,16 @@ The Hand Remote button shows your camera with the hand it sees, and how many fra
 2. Copy the new `chrome-extension` folder's files over your old ones, in the same folder. This keeps your camera permission and settings.
 3. In `chrome://extensions`, click the round reload arrow on the Hand Remote card.
 
+### Mouse for the whole computer (Windows, optional)
+
+Pointing moves a pointer inside web pages. To move the **real mouse** everywhere (Chrome's tabs and buttons, Chrome's own pages, other apps), set up the small helper once:
+
+1. Open the `chrome-extension` folder you loaded, then `windows-mouse`.
+2. Double-click **install.bat**. If Windows warns you, click **More info**, then **Run anyway**.
+3. In Hand Remote's settings, under "Mouse for the whole computer", click **Check again**. It should say **Connected**.
+
+Then pointing moves the real mouse, a pinch is a real click, and holding the pinch drags. The helper is a short PowerShell script (`host.ps1`) that only moves and clicks the mouse; Chrome starts it while Hand Remote is on. To remove it, double-click **uninstall.bat**.
+
 ### Using an iPhone as the camera
 
 - **Windows:** install an iPhone webcam app on both the phone and the computer, for example Camo or iVCam. Start it on both, then pick it as the camera in Hand Remote's settings.
@@ -50,7 +60,7 @@ The Hand Remote button shows your camera with the hand it sees, and how many fra
 
 "Hold" means keep the sign still for a moment. Flicks start from a still hand. To keep scrolling, flick again right away: bringing your hand back between flicks doesn't count. You can change any of these in the settings.
 
-The pointer works inside web pages, not on Chrome's own buttons or other apps: an extension can't move the real mouse. Full screen works like pressing F11.
+Without the Windows helper, the pointer works inside web pages only, not on Chrome's own buttons or other apps (an extension can't move the real mouse by itself). Full screen works like pressing F11.
 
 **Hide the on-screen status** with the switch in the toolbar button, or press `Alt+Shift+B`. `Alt+Shift+H` turns hand control on and off.
 

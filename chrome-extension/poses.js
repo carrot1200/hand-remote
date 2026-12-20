@@ -27,10 +27,11 @@ export function pose(lm, ar) {
   return { name, pinch, threeFolded, tip: P(8), size };
 }
 
-// The pointer moves like a mouse: by how much your fingertip moves, about a forearm's sweep across the screen.
-// Pinching thumb and index together clicks; the pointer holds still while you pinch.
+// The pointer moves like a mouse: by how much your fingertip moves. Slow moves are fine-grained, quick ones go far.
+// Pinching thumb and index together presses; the pointer holds still at first, then a held pinch drags.
 export function makePointer() {
-  let on = false, x = .5, y = .5, f = null, ref = null, pinched = false, pinchN = 0, trail = [];
+  let on = false, x = .5, y = .5, nx = 0, ny = 0, f = null, ref = null, pinched = false, pinchAt = 0, pinchN = 0, trail = [];
+  const clamp = v => Math.min(1, Math.max(0, v));
   // Smooths the fingertip: steady when still, quick when moving.
   function smooth(t, p) {
     if (!f) return (f = { t, x: p.x, y: p.y, dx: 0, dy: 0 });
@@ -42,30 +43,43 @@ export function makePointer() {
   }
   return {
     get on() { return on; },
-    // One frame of pointing. Returns { x, y, click } with x, y from 0 to 1 across the page.
+    // One frame of pointing. x, y: where the pointer is on the page (0 to 1). dx, dy: how far it moved,
+    // in parts of the screen, for the real mouse. click / release: the pinch closed / opened.
     move(t, ps) {
       if (!on) { on = true; f = null; ref = null; pinched = false; pinchN = 0; trail = []; }
-      const p = smooth(t, ps.tip);
+      const p = smooth(t, ps.tip), speed = Math.hypot(f.dx, f.dy) / ps.size; // hand sizes a second
       // Pinch with a little give, so a wobble doesn't click twice.
       const isPinch = pinched ? ps.pinch < .45 : ps.pinch < .28;
       pinchN = isPinch ? pinchN + 1 : 0;
-      let click = false;
+      let click = false, release = false, dx = 0, dy = 0;
       if (!pinched && pinchN >= 2) {
-        pinched = true; click = true;
-        // Click where the pointer was just before the fingers closed (closing them moves the fingertip).
-        const before = trail.find(q => t - q.t <= 160) || { x, y };
-        x = before.x; y = before.y;
-      } else if (pinched && !isPinch) { pinched = false; ref = null; }
-      if (!pinched) {
+        pinched = true; click = true; pinchAt = t; ref = null;
+        // Press where the pointer was just before the fingers closed (closing them moves the fingertip).
+        const b = trail.find(q => t - q.t <= 160);
+        if (b) { dx = b.nx - nx; dy = b.ny - ny; nx = b.nx; ny = b.ny; x = b.x; y = b.y; }
+      } else if (pinched && !isPinch) { pinched = false; release = true; ref = null; }
+      if (!pinched || t - pinchAt > 300) {
         if (ref) {
-          x = Math.min(1, Math.max(0, x + (p.x - ref.x) / (3 * ps.size)));
-          y = Math.min(1, Math.max(0, y + (p.y - ref.y) / (1.8 * ps.size)));
+          const g = Math.min(1.6, .45 + .3 * speed);
+          const mx = (p.x - ref.x) / (3 * ps.size) * g, my = (p.y - ref.y) / (1.8 * ps.size) * g;
+          dx += mx; dy += my; nx += mx; ny += my;
+          if (!pinched) { x = clamp(x + mx); y = clamp(y + my); } // the in-page pointer doesn't drag
         }
         ref = { x: p.x, y: p.y };
       }
-      trail.push({ t, x, y }); while (trail.length && t - trail[0].t > 400) trail.shift();
-      return { x, y, click, pinched };
+      trail.push({ t, x, y, nx, ny }); while (trail.length && t - trail[0].t > 400) trail.shift();
+      return { x, y, dx, dy, click, release, pinched };
     },
-    stop() { on = false; },
+    // Stop pointing. down: the pinch was still closed (let the button go). back: undoes the last moment's
+    // movement, which is the finger folding away rather than you aiming.
+    stop() {
+      const down = on && pinched, back = { dx: 0, dy: 0 };
+      if (on && !pinched && trail.length) {
+        const end = trail[trail.length - 1].t, b = trail.find(q => end - q.t <= 200);
+        back.dx = b.nx - nx; back.dy = b.ny - ny; nx = b.nx; ny = b.ny; x = b.x; y = b.y;
+      }
+      on = false; pinched = false;
+      return { down, back };
+    },
   };
 }

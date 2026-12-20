@@ -20,6 +20,7 @@ let chain = Promise.resolve();
 const serial = f => (chain = chain.then(f, f));
 const setEnabled = on => serial(async () => {
   await chrome.storage.local.set({ enabled: on });
+  if (on) connectNative(); else disconnectNative();
   await chrome.action.setBadgeText({ text: on ? 'ON' : '' });
   await chrome.action.setBadgeBackgroundColor({ color: '#ff6a4d' });
   if (on) await openCamPage(); else await closeCamPage();
@@ -55,6 +56,44 @@ async function toTabs(msg) {
   const r = await send(t, msg, { frameId: 0 });
   if (!r?.done) send(t, { ...msg, sub: true }, {});
 }
+// ---- The real mouse, through the Windows helper (windows-mouse/install.bat), once it's set up ----
+let nat = null, natOk = false, natErr = '', natTried = 0, natDown = false, pageCursor = false;
+function connectNative() {
+  natTried = Date.now();
+  if (nat) return;
+  try {
+    const port = nat = chrome.runtime.connectNative('com.handremote.mouse');
+    natOk = false;
+    port.onMessage.addListener(m => { if (m.ok) { natOk = true; natErr = ''; } });
+    port.onDisconnect.addListener(() => {
+      natErr = chrome.runtime.lastError?.message || 'The helper stopped';
+      if (nat === port) { nat = null; natOk = false; natDown = false; }
+    });
+  } catch (e) { natErr = e.message; nat = null; natOk = false; }
+}
+function disconnectNative() {
+  if (nat) try { if (natDown) nat.postMessage({ b: 'up' }); nat.disconnect(); } catch {}
+  nat = null; natOk = false; natDown = false;
+}
+// Pointer moves go to the real mouse if the helper is there, otherwise to the pointer drawn on the page.
+function pointer(m) {
+  if (!nat && Date.now() - natTried > 15000) connectNative(); // set up while Hand Remote was on
+  if (!natOk) { pageCursor = m.on; return toTabs(m); }
+  const o = {};
+  if (m.dx || m.dy) { o.dx = m.dx; o.dy = m.dy; }
+  if (m.click) { o.b = 'down'; natDown = true; }
+  if (m.release || (!m.on && natDown)) { o.b = 'up'; natDown = false; }
+  if (Object.keys(o).length) try { nat.postMessage(o); } catch {}
+  if (pageCursor) { pageCursor = false; toTabs({ type: 'pointer', on: false }); }
+}
+async function nativeStatus() {
+  if (!nat) connectNative();
+  for (let i = 0; i < 40 && nat && !natOk; i++) await new Promise(r => setTimeout(r, 100));
+  const r = { ok: natOk, err: natOk ? '' : natErr || 'No answer from the helper' };
+  if (!(await getSettings()).enabled) disconnectNative();
+  return r;
+}
+
 // Moves that work on Chrome itself rather than on the page.
 const before = {}; // each window's size before full screen
 const BROWSER = {
@@ -90,7 +129,9 @@ async function openSettingsOnce() {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   switch (m.type) {
     case 'act': if (BROWSER[m.act]) browserAct(m); else toTabs(m); break;
-    case 'status': case 'toast': case 'pointer': toTabs(m); break;
+    case 'status': case 'toast': toTabs(m); break;
+    case 'pointer': pointer(m); break;
+    case 'nativeStatus': nativeStatus().then(reply); return true;
     case 'getSettings': getSettings().then(reply); return true;
     case 'setLocked': chrome.storage.local.set({ locked: m.locked }); break;
     case 'enable': setEnabled(m.on).then(() => reply(true)); return true;

@@ -46,14 +46,19 @@ const det = makeDetector({ settings: () => S, fire: fireG, hold, repeat: REPEAT 
 
 // ---- The mouse pointer: point to move it, pinch to click. Flicks and signs rest meanwhile. ----
 const ptr = makePointer();
-let ptrAt = 0, ptrSent = 0;
+let ptrAt = 0, ptrSent = 0, pend = { dx: 0, dy: 0 };
 function pointerFrame(t, ps) {
   ptrAt = t;
   const r = ptr.move(t, ps);
-  if (r.click || t - ptrSent >= 33) { ptrSent = t; send({ type: 'pointer', on: true, x: r.x, y: r.y, click: r.click, down: r.pinched }); }
-  status(r.pinched ? '☝️ Click' : '☝️ Pointer: move your hand, pinch to click', 0, true);
+  pend.dx += r.dx; pend.dy += r.dy;
+  if (r.click || r.release || t - ptrSent >= 30) {
+    ptrSent = t;
+    send({ type: 'pointer', on: true, x: r.x, y: r.y, dx: pend.dx, dy: pend.dy, click: r.click, release: r.release, down: r.pinched });
+    pend = { dx: 0, dy: 0 };
+  }
+  status(r.pinched ? '☝️ Pinched' : '☝️ Pointer: move your hand, pinch to click', 0, true);
 }
-function pointerOff() { ptr.stop(); send({ type: 'pointer', on: false }); det.reset(); }
+function pointerOff() { const { down, back } = ptr.stop(); send({ type: 'pointer', on: false, release: down, dx: pend.dx + back.dx, dy: pend.dy + back.dy }); pend = { dx: 0, dy: 0 }; det.reset(); }
 
 // ---- Camera ----
 async function loadModel() {
