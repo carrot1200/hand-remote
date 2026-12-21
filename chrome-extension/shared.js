@@ -17,7 +17,7 @@ export const GESTURES = [
   { id: 'Swipe_Left', e: '⬅️', name: 'Flick left', how: 'Quick sweep to your left from a still hand', def: 'back' },
   { id: 'Swipe_Up', e: '⬆️', name: 'Flick up', how: 'Like swiping a phone screen up', def: 'scrollDown' },
   { id: 'Swipe_Down', e: '⬇️', name: 'Flick down', how: 'Like swiping a phone screen down', def: 'scrollUp' },
-  { id: 'ILoveYou', e: '🤟', name: 'Rock-on sign', how: 'Thumb, index and pinky out. Hold 1 second', def: 'lock' },
+  { id: 'ILoveYou', e: '🤟', name: 'Rock-on sign', how: 'Index and pinky out, thumb in or out. Hold 1 second', def: 'lock' },
 ];
 
 export const ACTS = {

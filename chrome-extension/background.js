@@ -18,15 +18,18 @@ async function closeCamPage() { await opening; if (await hasCamPage()) await chr
 // Run on/off changes one at a time, so quick double presses can't leave the camera on.
 let chain = Promise.resolve();
 const serial = f => (chain = chain.then(f, f));
-const setEnabled = on => serial(async () => {
+async function apply(on) {
   await chrome.storage.local.set({ enabled: on });
   if (on) connectNative(); else disconnectNative();
   await chrome.action.setBadgeText({ text: on ? 'ON' : '' });
   await chrome.action.setBadgeBackgroundColor({ color: '#ff6a4d' });
   if (on) await openCamPage(); else await closeCamPage();
-});
+}
+const setEnabled = on => serial(() => apply(on));
 const restart = () => serial(async () => { await closeCamPage(); const S = await getSettings(); if (S.enabled) await openCamPage(); });
-getSettings().then(S => setEnabled(S.enabled)); // also after Chrome starts or the extension is reloaded
+// After Chrome starts, the extension is reloaded, or this script wakes up: carry on as it was. Read in turn, so a
+// "Turn on" that woke this script isn't undone by an older "off".
+serial(async () => apply((await getSettings()).enabled));
 
 // Tabs that were open before the extension was installed or reloaded have no page script yet:
 // add it the first time one is needed, so you don't have to reload them.
@@ -53,7 +56,11 @@ async function toTabs(msg) {
   const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!t) return;
   if (msg.type !== 'act') return send(t, msg, { frameId: 0 });
-  const r = await send(t, msg, { frameId: 0 });
+  let r = await send(t, msg, { frameId: 0 });
+  if (r?.need) {
+    try { await grantPress(t.id); } catch (e) { console.warn(e); return send(t, { type: 'toast', e: msg.e, text: 'Chrome blocked that here. Click the page once, then try again' }, { frameId: 0 }); }
+    r = await send(t, { ...msg, again: true }, { frameId: 0 });
+  }
   if (!r?.done) send(t, { ...msg, sub: true }, {});
 }
 // ---- The real mouse, through the Windows helper (windows-mouse/install.bat), once it's set up ----
@@ -94,23 +101,14 @@ async function nativeStatus() {
   return r;
 }
 
-// Full screen for the player. Chrome lets a page go full screen only right after you press a key or click
-// on it, so when the page needs that, Hand Remote gives it one through Chrome's debugger (Chrome shows its
+// Chrome lets a page go full screen, or start playing with sound, only after you press a key or click on it.
+// When a move needs that, Hand Remote gives the page a press through Chrome's debugger (Chrome shows its
 // "started debugging this browser" bar for a moment).
 async function grantPress(tabId) {
   const tgt = { tabId };
   await chrome.debugger.attach(tgt, '1.3');
   try { await chrome.debugger.sendCommand(tgt, 'Runtime.evaluate', { expression: '0', userGesture: true }); }
   finally { await chrome.debugger.detach(tgt).catch(() => {}); }
-}
-async function fullscreen(m) {
-  const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!t) return;
-  const msg = { type: 'full', e: m.e };
-  const r = await send(t, msg, { frameId: 0 });
-  if (!r?.need) return;
-  try { await grantPress(t.id); } catch (e) { console.warn(e); return toTabs({ type: 'toast', e: m.e, text: 'Couldn’t go full screen here' }); }
-  await send(t, msg, { frameId: 0 });
 }
 
 // Moves that work on Chrome itself rather than on the page.
@@ -139,7 +137,7 @@ async function openSettingsOnce() {
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   switch (m.type) {
-    case 'act': if (m.act === 'fullscreen') fullscreen(m); else if (BROWSER[m.act]) browserAct(m); else toTabs(m); break;
+    case 'act': if (BROWSER[m.act]) browserAct(m); else toTabs(m); break;
     case 'status': case 'toast': toTabs(m); break;
     case 'pointer': pointer(m); break;
     case 'nativeStatus': nativeStatus().then(reply); return true;

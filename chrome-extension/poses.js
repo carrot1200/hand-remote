@@ -1,37 +1,59 @@
-// Hand shapes the built-in recogniser doesn't know, worked out from the finger joints,
-// and the mouse pointer you move by pointing.
+// Works out which sign a hand is making from its finger joints, and runs the mouse pointer you move by pointing.
 // Landmarks: 0 wrist; thumb 1-4; index 5-8; middle 9-12; ring 13-16; pinky 17-20 (knuckle, joint, joint, tip).
 
-// lm: the 21 landmarks; ar: picture width / height. Returns the sign's name ('' if none of these),
-// how far apart thumb and index tips are for a pinch (in hand sizes; a fist doesn't count),
-// and the index tip, mirrored and in picture heights.
-export function pose(lm, ar) {
-  const P = i => ({ x: (1 - lm[i].x) * ar, y: lm[i].y }); // mirrored, so your right is the screen's right
-  const d = (a, b) => { const p = P(a), q = P(b); return Math.hypot(p.x - q.x, p.y - q.y); };
-  const size = d(0, 9) || 1e-6;
-  // A finger is out when its tip is well past its middle joint from the wrist, and folded when it isn't.
-  const out = (tip, pip) => d(0, tip) > 1.25 * d(0, pip);
-  const folded = (tip, pip) => d(0, tip) < 1.05 * d(0, pip);
-  const index = out(8, 6), middle = out(12, 10), ring = out(16, 14), pinky = out(20, 18);
-  const threeOut = middle && ring && pinky, threeFolded = folded(12, 10) && folded(16, 14) && folded(20, 18);
+// lm: the 21 landmarks; ar: picture width / height; g: the built-in recogniser's guess [name, score];
+// hand: 'Left' or 'Right' if known. Returns the sign's name ('' if none), how far apart thumb and index tips
+// are for a pinch (in hand sizes; a fist doesn't count), the index tip (mirrored, in picture heights) and the hand's size.
+export function pose(lm, ar, g = null, hand = '') {
+  const pts = lm.map(q => ({ x: (1 - q.x) * ar, y: q.y })); // mirrored, so your right is the screen's right
+  const d = (a, b) => Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
+  // The palm seen at an angle looks shorter one way, so take its biggest measure.
+  const size = Math.max(d(0, 5), d(0, 9), d(0, 17), 1.3 * d(5, 17), 1e-6);
+  // Each finger: 1 out (tip well past its middle joint, seen from the wrist), -1 folded, 0 in between.
+  const reach = [[8, 6], [12, 10], [16, 14], [20, 18]].map(([tip, pip]) => d(0, tip) / (d(0, pip) || 1e-6));
+  const [index, middle, ring, pinky] = reach.map(r => r > 1.17 ? 1 : r < 1.05 ? -1 : 0);
+  const threeFolded = middle < 0 && ring < 0 && pinky < 0, fist = index < 0 && threeFolded;
   const touch = d(4, 8) / size;
   // In a fist the thumb touches the index finger too, but that finger is folded right down.
   const pinch = d(0, 8) > .85 * d(0, 6) ? touch : 9;
+  // Which way a line points: 'Up', 'Down', 'Left', 'Right', or '' when it's too close to a diagonal.
+  const way = (x, y) => Math.abs(x) > 1.2 * Math.abs(y) ? (x > 0 ? 'Right' : 'Left') : Math.abs(y) > 1.2 * Math.abs(x) ? (y > 0 ? 'Down' : 'Up') : '';
+  // The thumb sticks out when its tip is away from every other finger (on photos: under .28 for fists, over .4 for thumbs).
+  const thumbOut = Math.min(...[5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(i => d(4, i))) > .34 * size;
+  const upright = pts[0].y - pts[9].y > .6 * d(0, 9); // fingers point up, give or take 50 degrees
   let name = '';
-  if (touch < .3 && threeOut) name = 'OK_Sign';
-  else if (threeFolded && folded(8, 6)) {
-    // Thumb out to the side, fingers closed (like hitchhiking).
-    const a = P(2), b = P(4), vx = b.x - a.x, vy = b.y - a.y;
-    if (Math.hypot(vx, vy) > .45 * size && Math.abs(vx) > 1.6 * Math.abs(vy) && d(4, 5) > .55 * size) name = vx > 0 ? 'Thumb_Right' : 'Thumb_Left';
-  } else if (index && middle && folded(16, 14) && folded(20, 18)) {
-    // Two fingers held together like a finger gun (spread apart, it's the peace sign): the way they point.
-    if (d(8, 12) < 1.45 * d(5, 9)) {
-      const a = P(5), b = P(9), u = P(8), v = P(12), sx = u.x + v.x - a.x - b.x, sy = u.y + v.y - a.y - b.y;
-      if (Math.abs(sx) > 1.3 * Math.abs(sy)) name = sx > 0 ? 'Two_Right' : 'Two_Left';
-      else if (Math.abs(sy) > 1.3 * Math.abs(sx)) name = sy < 0 ? 'Two_Up' : 'Two_Down';
+  if (touch < .3 && middle > 0 && ring > 0 && pinky > 0 && d(5, 8) < .8 * d(9, 12)) name = 'OK_Sign';
+  else if (fist && thumbOut) { const w = way(pts[4].x - pts[2].x, pts[4].y - pts[2].y); if (w) name = 'Thumb_' + w; }
+  else if (fist) { if (upright && Math.max(...reach) < .98) name = 'Closed_Fist'; } // tighter than folded: a claw isn't a fist
+  else if (index > 0 && middle > 0 && ring < 0 && pinky < 0) {
+    // Two fingers held together are the finger gun, spread apart they're the peace sign.
+    const gap = d(8, 12) / d(5, 9);
+    if (gap < 1.4) { const w = way(pts[8].x + pts[12].x - pts[5].x - pts[9].x, pts[8].y + pts[12].y - pts[5].y - pts[9].y); if (w) name = 'Two_' + w; }
+    else if (gap > 1.5 && upright) name = 'Victory';
+  } else if (index > 0 && pinky > 0 && middle < 0 && ring < 0) name = 'ILoveYou';
+  else if (index > 0 && threeFolded) name = 'Pointing_Up'; // pointing any way counts as pointing
+  else if (index > 0 && middle > 0 && ring > 0 && pinky > 0 && upright && d(4, 13) > .5 * size && palmFacing()) name = 'Open_Palm';
+  // Otherwise trust the built-in recogniser when it's sure and the fingers don't say it's wrong.
+  if (!name && g && g[1] >= .65 && fits(g[0])) name = g[0];
+  return { name, pinch, threeFolded, tip: pts[8], size };
+
+  // The palm, not the back of the hand, faces the camera (the thumb's side tells which).
+  function palmFacing() {
+    if (!hand) return true;
+    const w = lm[0], c = (lm[5].x - w.x) * (lm[17].y - w.y) - (lm[5].y - w.y) * (lm[17].x - w.x);
+    return hand === 'Right' ? c < 0 : c > 0;
+  }
+  function fits(n) {
+    switch (n) {
+      case 'Open_Palm': return Math.min(index, middle, ring, pinky) >= 0;
+      case 'Closed_Fist': return Math.max(index, middle, ring, pinky) <= 0 && !thumbOut;
+      case 'Thumb_Up': case 'Thumb_Down': return Math.max(index, middle, ring, pinky) <= 0 && thumbOut;
+      case 'Victory': return index >= 0 && middle >= 0 && ring <= 0 && pinky <= 0 && d(8, 12) > 1.5 * d(5, 9);
+      case 'Pointing_Up': return index >= 0 && Math.max(middle, ring, pinky) <= 0;
+      case 'ILoveYou': return index >= 0 && pinky >= 0 && Math.max(middle, ring) <= 0;
     }
-  } else if (index && threeFolded) name = 'Pointing_Up'; // pointing any way counts as pointing
-  return { name, pinch, threeFolded, tip: P(8), size };
+    return false;
+  }
 }
 
 // The pointer moves like a mouse: by how much your fingertip moves. Slow moves are fine-grained, quick ones go far.

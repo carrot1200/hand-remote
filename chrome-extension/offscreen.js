@@ -15,17 +15,19 @@ chrome.runtime.onMessage.addListener(m => {
 });
 
 // ---- Status sent to the page (throttled) ----
+const IDLE = 'Hand found. Make a sign or flick';
 let lastTxt = '', lastProg = -1, lastSent = 0;
 function status(text, prog = 0, hand = false) {
   const now = performance.now();
-  if (text === lastTxt && Math.abs(prog - lastProg) < .05 && prog !== 1) return;
+  // Nothing new: say it again only once a second, to keep the bubble up while you hold a sign or point.
+  if (text === lastTxt && (prog === lastProg || Math.abs(prog - lastProg) < .05 && prog !== 1) && (!hand || text === IDLE || now - lastSent < 1000)) return;
   if (text === lastTxt && now - lastSent < 80 && prog !== 1 && prog !== 0) return;
   lastTxt = text; lastProg = prog; lastSent = now;
   send({ type: 'status', text, prog, hand });
 }
 function hold(name, prog = 0) {
   if (!name) return status('Show your hand to the camera');
-  if (name === 'hand') return status('Hand found. Make a sign or flick', 0, true);
+  if (name === 'hand') return status(IDLE, 0, true);
   const g = G[name], a = S.map[name];
   status(`${g.e} ${g.name} → ${S.locked && a !== 'lock' ? 'locked' : label(a, S)}`, prog, true);
 }
@@ -61,6 +63,7 @@ function pointerFrame(t, ps) {
 function pointerOff() { const { down, back } = ptr.stop(); send({ type: 'pointer', on: false, release: down, dx: pend.dx + back.dx, dy: pend.dy + back.dy }); pend = { dx: 0, dy: 0 }; det.reset(); }
 
 // ---- Camera ----
+let noGpu = false, errs = 0;
 async function loadModel() {
   status('Loading hand tracker…');
   const fs = await FilesetResolver.forVisionTasks(chrome.runtime.getURL('lib/wasm'));
@@ -68,7 +71,7 @@ async function loadModel() {
     baseOptions: { modelAssetPath: chrome.runtime.getURL('lib/gesture_recognizer.task'), delegate: d },
     runningMode: 'VIDEO', numHands: 1, minHandDetectionConfidence: .6, minHandPresenceConfidence: .6, minTrackingConfidence: .5,
   });
-  try { rec = await make('GPU'); } catch { rec = await make('CPU'); }
+  try { rec = noGpu ? await make('CPU') : await make('GPU'); } catch (e) { if (noGpu) throw e; rec = await make('CPU'); }
 }
 async function openCam() {
   try {
@@ -81,23 +84,24 @@ async function openCam() {
 let frames = 0, lastFrame = 0, handAt = 0;
 function process(img, t) {
   frames++; lastFrame = t;
-  let r; try { r = rec.recognizeForVideo(img, t); } catch (e) { console.error(e); return; }
+  let r;
+  try { r = rec.recognizeForVideo(img, t); errs = 0; } catch (e) {
+    // The graphics card can drop the tracker (after sleep, for example): start it again without the card.
+    if (++errs === 10) { console.error(e); errs = 0; noGpu = true; modelP = null; try { rec.close(); } catch {} restartCam(); }
+    return;
+  }
   const lm = r.landmarks?.[0];
   if (wantLm > Date.now()) send({ type: 'lm', lm: lm || null });
   if (!lm) { if (ptr.on && t - ptrAt > 300) pointerOff(); return det.lost(t); }
   handAt = t;
   // Measure in picture heights, so moves are the same size across and up and down.
   const ar = (img.displayWidth || img.videoWidth || 4) / (img.displayHeight || img.videoHeight || 3);
-  const g = r.gestures?.[0]?.[0], ps = pose(lm, ar);
-  let name = g && g.score >= .65 && g.categoryName !== 'None' ? g.categoryName : 'None';
-  // Our own shapes win, except a plain point, which only fills in when the recogniser saw nothing.
-  if (ps.name && (ps.name !== 'Pointing_Up' || name === 'None')) name = ps.name;
+  const g = r.gestures?.[0]?.[0], ps = pose(lm, ar, g && [g.categoryName, g.score], r.handednesses?.[0]?.[0]?.categoryName), name = ps.name || 'None';
   // Pointing (or pinching while pointing) drives the pointer; a short wobble doesn't end it.
   if (!S.locked && (S.map[name] === 'pointer' || ptr.on && ps.pinch < .45 && ps.threeFolded)) return pointerFrame(t, ps);
   if (ptr.on) { if (t - ptrAt < 300) return; pointerOff(); }
   let px = 0, py = 0; for (const i of [0, 5, 9, 13, 17]) { px += lm[i].x; py += lm[i].y; }
-  const size = Math.hypot((lm[0].x - lm[9].x) * ar, lm[0].y - lm[9].y);
-  det.step(t, name, { x: (1 - px / 5) * ar, y: py / 5, s: size }); // mirrored, so your right is the screen's right
+  det.step(t, name, { x: (1 - px / 5) * ar, y: py / 5, s: ps.size }); // mirrored, so your right is the screen's right
 }
 let runId = 0, retry = null, backoff = 2000, modelP = null;
 const model = () => (modelP ||= loadModel().catch(e => { modelP = null; throw e; }));

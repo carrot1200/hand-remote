@@ -107,27 +107,37 @@
   }
   const deepAll = sel => allRoots().flatMap(r => [...r.querySelectorAll(sel)]);
   const visible = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden'; };
+  // The video you're watching: the one taking up most of the screen, a playing one before a paused one.
+  // If none is on screen (you scrolled down to the comments), the biggest.
   function pickVideo() {
-    let best = null, area = 0;
+    let best = null, most = 0, big = null, area = 0;
     for (const v of deepAll('video')) {
+      if (!v.readyState) continue;
       const r = v.getBoundingClientRect(), a = r.width * r.height;
-      if (v.readyState > 0 && a > area) { best = v; area = a; }
+      const seen = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) * (v.paused ? 1 : 2);
+      if (seen > most) { best = v; most = seen; }
+      if (a > area) { big = v; area = a; }
     }
-    return best;
+    return best || big;
   }
   const SKIP_SEL = ['[data-uia="player-skip-intro"]', '[data-uia="player-skip-recap"]', '[data-uia="player-skip-preplay"]',
     '.atvwebplayersdk-skipelement-button', '.skip__button', '[data-testid="skip-intro-button"]', '[data-testid="skip-recap-button"]',
     '.ytp-skip-ad-button', '.ytp-ad-skip-button', '.ytp-ad-skip-button-modern'];
-  const SKIP_TXT = /^\s*(skip|pular|saltar|omitir|passer|ignorer|überspringen|salta)\b/i;
+  const SKIP_TXT = /^\s*(skip|pular|saltar|omitir|passer|ignorer|salta)\b|überspringen\s*$/i;
+  // "Skip forward 10 seconds" and "Skip to main content" aren't the button you mean.
+  const NOT_SKIP = /\d\s*(s|sec|seg|sek)\b|second|segund|sekund|forward|back|ahead|adelante|atrás|avançar|voltar|navigation|conten|conteúdo|inhalt/i;
   const NEXT_SEL = ['[data-uia="next-episode-seamless-button"]', '[data-uia="next-episode-seamless-button-draining"]', '[data-uia="control-next"]',
     '.atvwebplayersdk-nextupcard-button', '[data-testid="up-next-play-button"]', '.ytp-next-button'];
   const NEXT_TXT = /next episode|próximo episódio|siguiente episodio|épisode suivant|nächste folge|prossimo episodio/i;
   // Known buttons first; otherwise a button with the right words that sits on top of the video.
-  function findButton(sels, txt) {
+  function findButton(sels, txt, not) {
     for (const s of sels) for (const el of deepAll(s)) if (visible(el)) return el;
     const v = pickVideo(), vr = v?.getBoundingClientRect();
     const onVideo = el => { if (!vr) return false; const r = el.getBoundingClientRect(); return r.left < vr.right && r.right > vr.left && r.top < vr.bottom && r.bottom > vr.top; };
-    for (const el of deepAll('button,[role="button"]')) if (visible(el) && onVideo(el) && txt.test(el.textContent || el.getAttribute('aria-label') || '')) return el;
+    for (const el of deepAll('button,[role="button"]')) if (visible(el) && onVideo(el)) {
+      const names = [el.textContent, el.getAttribute('aria-label') || ''];
+      if (names.some(n => txt.test(n)) && !(not && names.some(n => not.test(n)))) return el;
+    }
     return null;
   }
 
@@ -161,20 +171,62 @@
     const t0 = Date.now(), f = () => document.fullscreenElement ? res(true) : Date.now() - t0 > 500 ? res(false) : setTimeout(f, 50);
     f();
   });
-  // Chrome lets a page go full screen only right after a key press or click. need: ask the background to give one.
-  async function full() {
-    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return { text: 'Full screen off' }; }
+  // Chrome lets a page go full screen only right after a key press or click. NEED asks the background to give one.
+  const NEED = { need: true };
+  async function full(m) {
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return 'Full screen off'; }
     const v = pickVideo();
     // A player in a frame: make the frame full screen.
     let frame = null;
     if (!v) for (const f of deepAll('iframe')) { const r = f.getBoundingClientRect(); if (visible(f) && r.width * r.height > (frame ? frame.a : 200 * 150)) frame = { f, a: r.width * r.height }; }
-    if (!v && !frame) return { text: 'No video on this page' };
-    if (!navigator.userActivation.isActive) return { need: true };
+    if (!v && !frame) return 'No video on this page';
+    if (!m.again && !navigator.userActivation.isActive) return NEED;
     const b = v && fullButton(v);
-    if (b) { b.click(); if (await wentFull()) return { text: 'Full screen' }; }
-    if (!navigator.userActivation.isActive) return { need: true };
-    try { await (v ? playerBox(v) : frame.f).requestFullscreen(); return { text: 'Full screen' }; }
-    catch (e) { console.warn('Hand Remote:', e); return { text: 'Chrome didn’t allow full screen here' }; }
+    if (b) { b.click(); if (await wentFull()) return 'Full screen'; }
+    if (!m.again && !navigator.userActivation.isActive) return NEED;
+    try { await (v ? playerBox(v) : frame.f).requestFullscreen(); return 'Full screen'; }
+    catch (e) { console.warn('Hand Remote:', e); return 'Chrome didn’t allow full screen here'; }
+  }
+
+  // ---- Playing and sound (Chrome can block both until you've clicked or pressed a key on the page) ----
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const blocked = m => window === top && !m.again ? NEED : 'Chrome blocked that here. Click the page once, then try again';
+  async function play(v, m) {
+    const err = await Promise.race([v.play().then(() => null, e => e), wait(1000)]);
+    if (err?.name === 'NotAllowedError') return blocked(m);
+    return err && v.paused ? 'This video won’t play right now' : 'Playing';
+  }
+  // Turns the sound on. Returns something only if Chrome stopped the video because of it.
+  async function soundOn(v, m) {
+    if (!v.muted) return null;
+    const playing = !v.paused;
+    v.muted = false;
+    if (!playing || navigator.userActivation.hasBeenActive) return null;
+    await wait(80);
+    if (!v.paused) return null;
+    v.muted = true; v.play().catch(() => {});
+    return blocked(m);
+  }
+
+  // ---- Scrolling: the page, or the biggest box on screen that scrolls (mail, chats and Shorts scroll inside one) ----
+  function scroll(d) {
+    const root = document.scrollingElement || document.documentElement;
+    const room = el => d > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+    // The page itself is held still in full screen, or when the site locks it (html's setting counts, else body's).
+    const flow = el => el ? getComputedStyle(el).overflowY : 'visible', html = flow(document.documentElement);
+    const fixed = document.fullscreenElement || /hidden|clip/.test(html === 'visible' ? flow(document.body) : html);
+    let box = null, area = 0;
+    for (const [x, y] of [[.5, .5], [.3, .5], [.7, .5], [.5, .25], [.5, .75]])
+      for (let el = under(x * innerWidth, y * innerHeight); el && el !== document.body && el !== root; el = up(el)) {
+        const a = el.clientWidth * el.clientHeight;
+        if (a > area && a > .2 * innerWidth * innerHeight && el.scrollHeight - el.clientHeight > 40 && /auto|scroll|overlay/.test(getComputedStyle(el).overflowY)) { box = el; area = a; }
+      }
+    const pageScrolls = !fixed && root.scrollHeight - root.clientHeight > 40;
+    const el = pageScrolls && (room(root) > 2 || !box || room(box) <= 2) ? root : box;
+    if (!el) return 'Nothing to scroll here';
+    if (room(el) <= 2) return d > 0 ? 'Already at the bottom' : 'Already at the top';
+    el.scrollBy({ top: d * (el === root ? innerHeight : el.clientHeight) * .6, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    return d > 0 ? 'Scrolled down' : 'Scrolled up';
   }
 
   // ---- Jumping (Netflix needs its own player for this) ----
@@ -198,23 +250,23 @@
     roots = null;
     if (a === 'scrollDown' || a === 'scrollUp') {
       if (window !== top) return null;
-      const d = a === 'scrollDown' ? 1 : -1;
-      scrollBy({ top: d * innerHeight * .6, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      return d > 0 ? 'Scrolled down' : 'Scrolled up';
+      return scroll(a === 'scrollDown' ? 1 : -1);
     }
-    if (a === 'intro') { const b = findButton(SKIP_SEL, SKIP_TXT); if (b) { b.click(); return 'Skipped'; } }
+    if (a === 'fullscreen') return window === top ? full(m) : null;
+    if (a === 'intro') { const b = findButton(SKIP_SEL, SKIP_TXT, NOT_SKIP); if (b) { b.click(); return 'Skipped'; } }
     if (a === 'next') { const b = findButton(NEXT_SEL, NEXT_TXT); if (b) { b.click(); return 'Next episode'; } }
     const v = pickVideo();
     if (!v) return null;
     if (a === 'intro') return 'No Skip button on screen right now';
     if (a === 'next') return 'No next episode button right now';
     switch (a) {
-      case 'toggle': if (v.paused) { await v.play().catch(() => {}); return 'Playing'; } v.pause(); return 'Paused';
-      case 'play': await v.play().catch(() => {}); return 'Playing';
+      case 'toggle': if (v.paused) return play(v, m); v.pause(); return 'Paused';
+      case 'play': return play(v, m);
       case 'pause': v.pause(); return 'Paused';
-      case 'mute': v.muted = !v.muted; return v.muted ? 'Muted' : 'Sound on';
+      case 'mute': if (v.muted) return await soundOn(v, m) || 'Sound on'; v.muted = true; return 'Muted';
       case 'volUp': case 'volDown': {
-        v.muted = false; v.volume = Math.max(0, Math.min(1, Math.round(v.volume * 10 + (a === 'volUp' ? 1 : -1)) / 10));
+        const no = await soundOn(v, m); if (no) return no;
+        v.volume = Math.max(0, Math.min(1, Math.round(v.volume * 10 + (a === 'volUp' ? 1 : -1)) / 10));
         return `Volume ${Math.round(v.volume * 100)}%`;
       }
       case 'fwd': await jump(v, m.step); return `+${m.step}s`;
@@ -229,18 +281,12 @@
     if (m.type === 'act') {
       if (m.sub && window === top) return; // the page already tried; now it's the frames' turn
       act(m).catch(err => { console.warn('Hand Remote:', err); return null; }).then(t => {
+        if (t === NEED) return reply(NEED);
         if (t) say(m.e, t);
         // Nothing here and no frames that could hold a player: say so.
         else if (window === top && !document.querySelector('iframe')) say(m.e, 'No video on this page');
         reply({ done: !!t, text: t });
       });
-      return true;
-    }
-    else if (m.type === 'full') {
-      if (window !== top) return;
-      roots = null;
-      full().catch(err => { console.warn('Hand Remote:', err); return { text: 'Couldn’t go full screen here' }; })
-        .then(r => { if (r.text) say(m.e, r.text); reply(r); });
       return true;
     }
     else if (m.type === 'toast') say(m.e, m.text);

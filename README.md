@@ -60,17 +60,17 @@ Then pointing moves the real mouse, a pinch is a real click, and holding the pin
 | ⬅️ Flick left | Jump back 10 seconds |
 | ⬆️ Flick up | Scroll down |
 | ⬇️ Flick down | Scroll up |
-| 🤟 Rock-on sign (hold 1 second) | Lock the remote, so talking with your hands won't trigger anything |
+| 🤟 Rock-on sign, thumb in or out (hold 1 second) | Lock the remote, so talking with your hands won't trigger anything |
 
-"Hold" means keep the sign still for a moment. Flicks start from a still hand. To keep scrolling, flick again right away: bringing your hand back between flicks doesn't count. The finger gun and the peace sign use the same two fingers: together is the gun, spread apart is the peace sign. You can change any of these in the settings.
+"Hold" means keep the sign still for a moment. Flicks start from a still hand. To keep scrolling, flick again right away: bringing your hand back between flicks doesn't count. The finger gun and the peace sign use the same two fingers: together is the gun, spread apart is the peace sign. If you hold an open hand still for about half a second before a flick, it plays or pauses first, so flick right away or use the finger gun. You can change any of these in the settings.
 
-Without the Windows helper, the pointer works inside web pages only, not on Chrome's own buttons or other apps (an extension can't move the real mouse by itself). Chrome only lets a page go full screen right after a key press or click, so for the OK sign Hand Remote gives the page that press through Chrome's debugger: Chrome shows a "Hand Remote started debugging this browser" bar for a moment. That's why the extension asks for the debugger permission. It isn't used for anything else.
+Without the Windows helper, the pointer works inside web pages only, not on Chrome's own buttons or other apps (an extension can't move the real mouse by itself). Chrome only lets a page go full screen right after a key press or click, so for the OK sign (and for playing with sound on a page you haven't clicked yet) Hand Remote gives the page that press through Chrome's debugger: Chrome shows a "Hand Remote started debugging this browser" bar for a moment. That's why the extension asks for the debugger permission. It isn't used for anything else.
 
 **Hide the on-screen status** with the switch in the toolbar button, or press `Alt+Shift+B`. `Alt+Shift+H` turns hand control on and off.
 
 ## Privacy
 
-Hand tracking runs on your own computer or phone. Nothing from the camera is uploaded anywhere.
+Hand tracking runs on your own computer or phone. Nothing from the camera is uploaded anywhere. The hand tracking library (Google's MediaPipe) normally sends Google small usage reports, not pictures; both the extension and the web page block those.
 
 ## Limits
 

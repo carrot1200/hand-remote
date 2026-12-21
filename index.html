@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- The hand tracker sends usage reports to Google unless blocked: allow only its own files. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://cdn.jsdelivr.net https://storage.googleapis.com">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#17121c">
 <title>Hand remote</title>
@@ -161,6 +163,7 @@ body.theater #empty{display:none}
 
 <script type="module">
 import { makeDetector } from './chrome-extension/detector.js';
+import { pose } from './chrome-extension/poses.js';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 
@@ -405,11 +408,12 @@ function loop(){
   try{r=rec.recognizeForVideo(camVid,t)}catch(e){console.error(e);return}
   const lm=r.landmarks?.[0];draw(lm);
   if(!lm)return det.lost(t);
-  const g=r.gestures?.[0]?.[0],name=g&&g.score>=.65&&g.categoryName!=='None'?g.categoryName:'None';
   const ar=(camVid.videoWidth||4)/(camVid.videoHeight||3);   // measure in picture heights, so moves are the same size every way
   let px=0,py=0;for(const i of [0,5,9,13,17]){px+=lm[i].x;py+=lm[i].y}
-  const size=Math.hypot((lm[0].x-lm[9].x)*ar,lm[0].y-lm[9].y);   // wrist to middle knuckle
-  det.step(t,name,{x:(1-px/5)*ar,y:py/5,s:size});   // mirrored, so your right is the screen's right
+  const g=r.gestures?.[0]?.[0],ps=pose(lm,ar,g&&[g.categoryName,g.score],r.handednesses?.[0]?.[0]?.categoryName);
+  const up=lm[5].y-lm[8].y>Math.abs(lm[5].x-lm[8].x)*ar;   // this page has "point up" only, no pointing sideways
+  const name=G[ps.name]&&(ps.name!=='Pointing_Up'||up)?ps.name:'None';
+  det.step(t,name,{x:(1-px/5)*ar,y:py/5,s:ps.size});   // mirrored, so your right is the screen's right
 }
 
 // ---- Keyboard (computers) ----
