@@ -131,6 +131,52 @@
     return null;
   }
 
+  // ---- Full screen for the player, not the Chrome window ----
+  const FULL_SEL = ['.ytp-fullscreen-button', '[data-uia="control-fullscreen-enter"]', '.atvwebplayersdk-fullscreen-button',
+    '.vjs-fullscreen-control', '.jw-icon-fullscreen', '[data-plyr="fullscreen"]'];
+  const FULL_TXT = /full ?screen|tela cheia|pantalla completa|plein écran|vollbild|schermo intero/i, EXIT_TXT = /exit|leave|sair|salir|quitter|beenden|esci/i;
+  const up = el => el.parentElement || el.getRootNode().host || null; // through shadow roots too
+  // The site's own full screen button, if it has one on the video.
+  function fullButton(v) {
+    for (const s of FULL_SEL) for (const el of deepAll(s)) if (visible(el)) return el;
+    const vr = v.getBoundingClientRect();
+    for (const el of deepAll('button,[role="button"]')) {
+      const r = el.getBoundingClientRect(), t = [el.getAttribute('aria-label'), el.title, el.textContent].join(' ');
+      if (visible(el) && r.left < vr.right && r.right > vr.left && r.top < vr.bottom && r.bottom > vr.top && FULL_TXT.test(t) && !EXIT_TXT.test(t)) return el;
+    }
+    return null;
+  }
+  // The box around the video that holds the player's own buttons: the biggest one that's still about the video's size.
+  function playerBox(v) {
+    const vr = v.getBoundingClientRect(), most = vr.width * vr.height * 1.3 + 1;
+    let box = v;
+    for (let el = up(v); el && el !== document.body && el !== document.documentElement; el = up(el)) {
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height > most) break;
+      box = el;
+    }
+    return box;
+  }
+  const wentFull = () => new Promise(res => {
+    const t0 = Date.now(), f = () => document.fullscreenElement ? res(true) : Date.now() - t0 > 500 ? res(false) : setTimeout(f, 50);
+    f();
+  });
+  // Chrome lets a page go full screen only right after a key press or click. need: ask the background to give one.
+  async function full() {
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return { text: 'Full screen off' }; }
+    const v = pickVideo();
+    // A player in a frame: make the frame full screen.
+    let frame = null;
+    if (!v) for (const f of deepAll('iframe')) { const r = f.getBoundingClientRect(); if (visible(f) && r.width * r.height > (frame ? frame.a : 200 * 150)) frame = { f, a: r.width * r.height }; }
+    if (!v && !frame) return { text: 'No video on this page' };
+    if (!navigator.userActivation.isActive) return { need: true };
+    const b = v && fullButton(v);
+    if (b) { b.click(); if (await wentFull()) return { text: 'Full screen' }; }
+    if (!navigator.userActivation.isActive) return { need: true };
+    try { await (v ? playerBox(v) : frame.f).requestFullscreen(); return { text: 'Full screen' }; }
+    catch (e) { console.warn('Hand Remote:', e); return { text: 'Chrome didn’t allow full screen here' }; }
+  }
+
   // ---- Jumping (Netflix needs its own player for this) ----
   function netflixSeek(d) {
     return new Promise(res => {
@@ -188,6 +234,13 @@
         else if (window === top && !document.querySelector('iframe')) say(m.e, 'No video on this page');
         reply({ done: !!t, text: t });
       });
+      return true;
+    }
+    else if (m.type === 'full') {
+      if (window !== top) return;
+      roots = null;
+      full().catch(err => { console.warn('Hand Remote:', err); return { text: 'Couldn’t go full screen here' }; })
+        .then(r => { if (r.text) say(m.e, r.text); reply(r); });
       return true;
     }
     else if (m.type === 'toast') say(m.e, m.text);

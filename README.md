@@ -51,7 +51,7 @@ Then pointing moves the real mouse, a pinch is a real click, and holding the pin
 | 👎 Thumb down (hold) | Volume down |
 | 👍 Thumb out to your right, like hitchhiking (hold) | Next tab |
 | 👍 Thumb out to your left (hold) | Previous tab |
-| 👌 OK sign (hold) | Full screen on / off |
+| 👌 OK sign (hold) | Makes the video player full screen (like the player's own full screen button). Do it again to leave |
 | 👆 Finger gun pointing up: index and middle finger out and held together (hold) | Scroll up (keeps going while you hold) |
 | 👇 Finger gun pointing down (hold) | Scroll down (keeps going) |
 | 👈 Finger gun pointing to your left (hold) | Jump back 10 seconds (keeps going) |
@@ -64,7 +64,7 @@ Then pointing moves the real mouse, a pinch is a real click, and holding the pin
 
 "Hold" means keep the sign still for a moment. Flicks start from a still hand. To keep scrolling, flick again right away: bringing your hand back between flicks doesn't count. The finger gun and the peace sign use the same two fingers: together is the gun, spread apart is the peace sign. You can change any of these in the settings.
 
-Without the Windows helper, the pointer works inside web pages only, not on Chrome's own buttons or other apps (an extension can't move the real mouse by itself). Full screen works like pressing F11.
+Without the Windows helper, the pointer works inside web pages only, not on Chrome's own buttons or other apps (an extension can't move the real mouse by itself). Chrome only lets a page go full screen right after a key press or click, so for the OK sign Hand Remote gives the page that press through Chrome's debugger: Chrome shows a "Hand Remote started debugging this browser" bar for a moment. That's why the extension asks for the debugger permission. It isn't used for anything else.
 
 **Hide the on-screen status** with the switch in the toolbar button, or press `Alt+Shift+B`. `Alt+Shift+H` turns hand control on and off.
 

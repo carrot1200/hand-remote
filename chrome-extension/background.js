@@ -94,16 +94,27 @@ async function nativeStatus() {
   return r;
 }
 
+// Full screen for the player. Chrome lets a page go full screen only right after you press a key or click
+// on it, so when the page needs that, Hand Remote gives it one through Chrome's debugger (Chrome shows its
+// "started debugging this browser" bar for a moment).
+async function grantPress(tabId) {
+  const tgt = { tabId };
+  await chrome.debugger.attach(tgt, '1.3');
+  try { await chrome.debugger.sendCommand(tgt, 'Runtime.evaluate', { expression: '0', userGesture: true }); }
+  finally { await chrome.debugger.detach(tgt).catch(() => {}); }
+}
+async function fullscreen(m) {
+  const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!t) return;
+  const msg = { type: 'full', e: m.e };
+  const r = await send(t, msg, { frameId: 0 });
+  if (!r?.need) return;
+  try { await grantPress(t.id); } catch (e) { console.warn(e); return toTabs({ type: 'toast', e: m.e, text: 'Couldn’t go full screen here' }); }
+  await send(t, msg, { frameId: 0 });
+}
+
 // Moves that work on Chrome itself rather than on the page.
-const before = {}; // each window's size before full screen
 const BROWSER = {
-  async fullscreen(m) {
-    const w = await chrome.windows.getLastFocused();
-    const full = w.state === 'fullscreen';
-    if (!full) before[w.id] = w.state === 'minimized' ? 'maximized' : w.state;
-    await chrome.windows.update(w.id, { state: full ? before[w.id] || 'maximized' : 'fullscreen' });
-    return full ? 'Full screen off' : 'Full screen';
-  },
   async nextTab(m, d = 1) {
     const tabs = await chrome.tabs.query({ lastFocusedWindow: true });
     if (tabs.length < 2) return 'Only one tab open';
@@ -128,7 +139,7 @@ async function openSettingsOnce() {
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   switch (m.type) {
-    case 'act': if (BROWSER[m.act]) browserAct(m); else toTabs(m); break;
+    case 'act': if (m.act === 'fullscreen') fullscreen(m); else if (BROWSER[m.act]) browserAct(m); else toTabs(m); break;
     case 'status': case 'toast': toTabs(m); break;
     case 'pointer': pointer(m); break;
     case 'nativeStatus': nativeStatus().then(reply); return true;
