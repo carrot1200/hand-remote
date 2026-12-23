@@ -4,7 +4,7 @@ An assistant for your Windows laptop that you talk to, type to, or control with 
 
 ## Install
 
-1. Download **[HandRemoteDesktop-Setup.exe](https://github.com/carrot1200/hand-remote/releases/download/desktop-v0.1.0/HandRemoteDesktop-Setup.exe)** (about 450 MB, because the voice is inside).
+1. Download **[HandRemoteDesktop-Setup.exe](https://github.com/carrot1200/hand-remote/releases/latest/download/HandRemoteDesktop-Setup.exe)** (about 1 GB, because its voice and ears are inside).
 2. Open it. Windows says it doesn't know the app, because it isn't signed with a paid certificate: click **More info**, then **Run anyway**.
 3. On the first screen, pick a name, a voice and your camera.
 4. Set up the free brain on the same screen: click **Get Ollama**, install it, come back, and click **Download** next to the model marked "best for this computer".
@@ -13,7 +13,13 @@ Windows 10 or 11. A graphics card with 6 GB of memory or more makes the free bra
 
 ## Talk to it
 
-Say "Jarvis" (or the name you picked), then what you want. Or press `Ctrl+Alt+J`, or type.
+Say "Jarvis" or "Hey Jarvis" (or the name you picked), then what you want. It always listens for its name, also while it talks, so you don't have to press anything. You can still press **Talk** or `Ctrl+Alt+J`, or type.
+
+It uses the microphone Windows uses, and switches to one you plug in. You can pick another under the sound bar. It understands English, Portuguese and other European languages; the quick commands are in English.
+
+For risky things it asks first. Then say a clear "yes" or "no".
+
+**If it acts strange:** open settings, press **Copy problem report**, and paste it to whoever helps you.
 
 | Say | It does |
 |---|---|
@@ -60,4 +66,4 @@ Your voice, the camera and the free brain all stay on your computer. Web searche
 
 ## Credits
 
-[Supertonic](https://huggingface.co/Supertone/supertonic) voice (MIT), [Moonshine](https://github.com/moonshine-ai/moonshine) speech recognition (MIT), [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), [MediaPipe](https://ai.google.dev/edge/mediapipe) hand tracking (Apache 2.0), [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch) font (OFL), [Electron](https://www.electronjs.org) and [koffi](https://koffi.dev) (MIT).
+[Supertonic](https://huggingface.co/Supertone/supertonic) voice (MIT), [Parakeet TDT 0.6b v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) speech recognition by NVIDIA, turned into ONNX by sherpa-onnx (CC BY 4.0), a [wake-word model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) from sherpa-onnx (Apache 2.0), [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), [MediaPipe](https://ai.google.dev/edge/mediapipe) hand tracking (Apache 2.0), [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch) font (OFL), [Electron](https://www.electronjs.org) and [koffi](https://koffi.dev) (MIT).

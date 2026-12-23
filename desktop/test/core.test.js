@@ -1,12 +1,14 @@
 import test from 'node:test'; import assert from 'node:assert'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { fakeWin, mockClaude } from './fakes.js';
-import { makeListener, yesNo } from '../src/listen.js'; import { makeCommands, num, matchApp } from '../src/commands.js'; import { makeMemory } from '../src/memory.js';
-import { makeTools, onlyReads } from '../src/tools.js'; import { makeBrain, cost } from '../src/brain.js'; import { makeAbilities } from '../src/abilities.js'; import { sentences, speakable } from '../src/speech.js'; import { parseKeys } from '../src/keys.js';
+import { makeListener, yesNo, scrap } from '../src/listen.js'; import { makeCommands, num, matchApp, tidy } from '../src/commands.js'; import { makeMemory } from '../src/memory.js';
+import { makeTools, onlyReads } from '../src/tools.js'; import { makeBrain, cost } from '../src/brain.js'; import { makeAbilities } from '../src/abilities.js'; import { sentences, speakable, tongue } from '../src/speech.js'; import { parseKeys } from '../src/keys.js';
 const tmp = n => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hr-')), n), sleep = ms => new Promise(r => setTimeout(r, ms));
 // A simple stand-in for the locked box the app uses.
 const AF = (async () => {}).constructor;
 const sandbox = async (code, input, call, { ms, hurry }) => { let over = false; try { const f = new AF('use', 'screen', 'color', 'sleep', 'say', 'log', 'input', code); return { result: await Promise.race([f((t, i) => call('use', t, i), (a, i) => call('screen', a, i), (x, y) => call('color', '', [x, y]), async t => { await sleep(hurry ? 1 : t); if (over) throw new Error('over'); }, t => call('say', '', t), t => call('log', '', t), input), new Promise(r => setTimeout(r, ms).unref()).then(() => { throw Object.assign(new Error('Took too long'), { timeout: 1 }); })]) }; } catch (e) { return { error: e.message, timeout: e.timeout }; } finally { over = true; } };
 
+test('a verb heard a bit wrong still works', () => { assert.equal(tidy('Turned the volume down.'), 'turn the volume down'); assert.equal(tidy('I turned around'), 'i turned around'); });
+test('a scrap of sound is never a yes', () => { for (const t of ['Yeah.', 'Okay.', 'Oh.', 'Mm-hmm.', 'Yeah. All right.', 'OK', 'É.']) assert.equal(scrap(t), true, t); for (const t of ['Yes.', 'Yeah, do it.', 'Go ahead.', 'Sure.', 'Sim.', 'No.', 'Okay, open it.']) assert.equal(scrap(t), false, t); });
 test('knows when you talk to it', () => {
   const L = makeListener(), h = (t, at = 0, o) => L.hear(t, at, o);
   assert.equal(h('Open Spotify.'), null); assert.deepEqual(h('Hey Jarvis, open Spotify.'), { cmd: 'open Spotify.' }); assert.deepEqual(h('Travis, what time is it?'), { cmd: 'what time is it?' }); assert.deepEqual(h('Open YouTube, Jarvis.'), { cmd: 'Open YouTube' });
@@ -14,7 +16,7 @@ test('knows when you talk to it', () => {
   assert.deepEqual(h('Jarvis, stop.', 30000), { stop: true }); assert.equal(h('Stop.', 60000), null); assert.deepEqual(h('Stop!', 60000, { busy: true }), { stop: true }); assert.equal(h('nice weather today', 60000, { busy: true }), null);
   L.speaking('I have opened YouTube and turned the volume down', 70000); assert.equal(h('opened YouTube and turned the volume', 69000), null); assert.deepEqual(h('Stop.', 69000), { stop: true }); assert.deepEqual(h('Jarvis open Netflix', 69500), { cmd: 'open Netflix' });
   assert.equal(h('Jarvis, open', 80000).more, true); assert.deepEqual(h('Netflix.', 81500), { cmd: 'open Netflix.' }); h('Jarvis, search for', 90000); assert.equal(L.flush(91000), null); assert.equal(L.flush(93000), 'search for');
-  assert.deepEqual([yesNo('Yes, go ahead.'), yesNo('No.'), yesNo('No, don\'t do it'), yesNo('the weather'), yesNo("yes no wait")], [true, false, false, null, null]);
+  assert.deepEqual([yesNo('Yes, go ahead.'), yesNo('No.'), yesNo('No, don\'t do it'), yesNo('the weather'), yesNo("yes no wait"), yesNo('Sim, pode.'), yesNo('Não.'), yesNo('sim, não, espera'), yesNo('nothing else')], [true, false, false, null, null, true, false, null, null]); assert.deepEqual(h('Jarvis, para.', 99000), { stop: true }); assert.deepEqual(h('Oi Jarvis, abre o Spotify.', 99000), { cmd: 'abre o Spotify.' });
 });
 test('simple commands work without the brain', async () => {
   const win = fakeWin(), memory = makeMemory(tmp('m.json')), did = []; let smart = false;
@@ -82,6 +84,21 @@ test('its own code is tried first, and a bad version is rolled back', async () =
 test('plays by reflex', async () => {
   let red = false; const x = await setup([], { win: { pixel: (px, py) => red && px > 500 && px < 520 ? [255, 0, 0] : [10, 10, 10] } }); x.srv.close();
   const p = x.tools.run('reflex', { seconds: 1.2, rules: [{ spot: [400, 400, 60, 10], when: 'color', color: '#ff0000', key: 'space', wait_ms: 300 }] }, {}); setTimeout(() => red = true, 300); setTimeout(() => red = false, 450); const r = await p; assert.match(r.content, /Rule 1 fired 1 times/); assert.equal(x.win.log.filter(l => l.startsWith('key space')).length, 1);
+});
+test('never reads code aloud, never repeats itself, and knows the language', () => {
+  const run = (t, step = 3) => { const out = [], s = sentences(x => out.push(x)); for (let i = 0; i < t.length; i += step) s.add(t.slice(i, i + step)); s.end(); return out; };
+  for (const n of [1, 3, 50]) {
+    assert.deepEqual(run('Sure, opening it. {"name": "open", "arguments": {"what": "Spotify. Now! {ok}"}} Done.', n), ['Sure, opening it.', 'Done.']); assert.deepEqual(run('{"name":"open","parameters":{"what":"Chrome"}}', n), []); assert.deepEqual(run('Here:\n```python\nprint("hi")\nx = 1. \n```\nThat is all.', n), ['Here:', 'That is all.']);
+    assert.deepEqual(run('<tool_call>\n{"name":"open"}\n</tool_call>', n), []); assert.deepEqual(run('Okay. ```json\n{"name": "op', n), ['Okay.']); assert.deepEqual(run('<|python_tag|>[{"name":"open","a":1}]', n), []); assert.deepEqual(run('I use {curly} words. Fine.', n), ['I use {curly} words.', 'Fine.']);
+    assert.deepEqual(run('I am here. I am here. I am here. I am here. Bye.', n), ['I am here.', 'Bye.']);
+  }
+  const long = run('so then we went on, and on, and on '.repeat(30)); assert.ok(long.every(x => x.length <= 260), long.map(x => x.length).join());
+  assert.deepEqual(['Opening Spotify for you.', 'Abrindo o Spotify para você.', 'Pronto!', 'Tu música está lista, y el volumen también.', 'Voici votre musique.', 'The weather is calm.', 'Done.'].map(tongue), ['en', 'pt', 'pt', 'es', 'fr', 'en', 'en']);
+});
+test('its own voice is never taken for yours', () => {
+  const L = makeListener(); L.speaking('What should I open for you?', 5000); L.wake(4000, 10000);
+  assert.equal(L.hear('What should I open for you?', 6000, { over: true }), null); assert.equal(L.hear('open for you', 6000, { over: true }), null); assert.deepEqual(L.hear('Stop.', 6000, { over: true }), { stop: true }); assert.deepEqual(L.hear('Jarvis, open Netflix.', 6000, { over: true }), { cmd: 'open Netflix.' });
+  L.speaking('', 0, 6500); assert.equal(L.hear('What should I open', 7000), null); assert.deepEqual(L.hear('open Spotify', 7000), { cmd: 'open Spotify' }); assert.deepEqual(L.hear('Spotify, please.', 7000), { cmd: 'Spotify, please.' }); const M = makeListener(); assert.deepEqual(M.hear('open Spotify', 9000, { called: true }), { cmd: 'open Spotify' }); assert.deepEqual(M.hear('stop', 9000, { called: true }), { stop: true });
 });
 test('speaks clean sentences', () => {
   const out = [], s = sentences(t => out.push(t)); for (const c of 'It’s 21°C and **sunny**. Mr. Smith wrote: see https://www.bbc.com/news/x 😀! That’s 50% off') s.add(c); s.end();

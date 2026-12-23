@@ -1,8 +1,8 @@
 // Hand Remote Desktop: puts the pieces together. Loaded by main.js once Electron is ready.
-import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, powerMonitor, protocol, safeStorage, screen, session, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, Menu, Tray, globalShortcut, ipcMain, nativeImage, powerMonitor, protocol, safeStorage, screen, session, shell, utilityProcess } from 'electron';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
-import { makeStore } from './store.js'; import { makeMemory } from './memory.js'; import { makeListener, yesNo } from './listen.js'; import { makeCommands, matchApp } from './commands.js';
-import { makeTools } from './tools.js'; import { makeBrain, MODELS } from './brain.js'; import { makeAbilities } from './abilities.js'; import { makeSandbox } from './sandbox.js'; import { makeLink } from './link.js'; import { sentences, speakable } from './speech.js';
+import { makeStore } from './store.js'; import { makeMemory } from './memory.js'; import { makeListener, yesNo, like, scrap } from './listen.js'; import { makeCommands, matchApp } from './commands.js';
+import { makeTools } from './tools.js'; import { makeBrain, MODELS } from './brain.js'; import { makeAbilities } from './abilities.js'; import { makeSandbox } from './sandbox.js'; import { makeLink } from './link.js'; import { tongue, sentences, speakable } from './speech.js';
 import { makeOllama, goodList } from './ollama.js'; import { makeSee } from './see.js'; import { makeOwn } from './own.js'; import { makeStudy } from './study.js'; import * as web from './web.js';
 import { GESTURES, ACTS, label } from '../ui/hands/shared.js';
 
@@ -40,43 +40,64 @@ async function quiet() { if (hud.isVisible()) { ui('small'); await sleep(220); }
 // ---- What it's doing right now ----
 let hearing = false, thinking = false, acting = '', speakingNow = false, asking = null, voiceOk = false, micOk = null;
 function mode() { return asking ? 'asking' : speakingNow ? 'speaking' : acting ? 'acting' : thinking ? 'thinking' : hearing && ear.awake(Date.now()) ? 'hearing' : ear.awake(Date.now()) ? 'awake' : S().listen && voiceOk ? 'listening' : 'off'; }
-let last = '', up = false;
-function state() { if (quitting || !up) return; const s = { mode: mode(), step: acting, big: hud.isVisible(), hands: S().handsOn, listen: S().listen, orb: S().orb, name: S().name, link: link?.on || false, mic: micOk, voice: voiceOk, smart: brain.ready(), brain: brainName(), study: study.now }, j = JSON.stringify(s); if (j !== last) { last = j; show('state', s); } esc(asking || thinking || acting || speakingNow); }
+let last = '', up = false, looking = null;
+function state() { if (quitting || !up) return; const s = { mode: mode(), step: acting, big: hud.isVisible(), hands: S().handsOn, listen: S().listen, orb: S().orb, name: S().name, link: link?.on || false, mic: micOk, voice: voiceOk, smart: brain.ready(), brain: brainName(), study: study.now }, j = JSON.stringify(s); if (j !== last) { last = j; show('state', s); } if (looking !== s.big) { looking = s.big; to(engine, 'look', looking); } esc(asking || thinking || acting || speakingNow); }
 setInterval(state, 250);
 // Esc stops everything, but only while there's something to stop.
 let escOn = false, escHold = false;
 function esc(want) { want = !!want && !escHold; if (want === escOn) return; escOn = want; if (want) escOn = globalShortcut.register('Escape', stopAll); else globalShortcut.unregister('Escape'); }
 async function around(keys, f) { if (!/esc/i.test(keys)) return f(); escHold = true; esc(false); try { return await f(); } finally { await sleep(80); escHold = false; } }
 
+// ---- For "Copy problem report": what it heard, said and did lately. It stays here unless you copy it and send it to someone. ----
+const trail = []; let micName = ''; function trace(k, t = '') { trail.push(`${new Date().toISOString().slice(11, 23)} ${k} ${String(t).replace(/\s+/g, ' ').slice(0, 160)}`); if (trail.length > 250) trail.shift(); }
+const complain = console.error; console.error = (...a) => { trace('ERROR', a.map(x => x?.stack || x).join(' ')); complain(...a); };
+function report() { const s = S(); clipboard.writeText([`Hand Remote Desktop ${app.getVersion()}, Windows ${os.release()}, ${os.cpus()[0]?.model} x${os.cpus().length}, ${Math.round(os.totalmem() / 1e9)} GB, graphics ${JSON.stringify(card)}`, `Brain: ${brainName()}. Models: ${(ollama.models || []).map(m => m.name).join(', ') || 'none'}`, `Voice ready ${voiceOk}, crashes ${crashes}, microphone ${micName || micOk}, speak ${s.speak}, listen ${s.listen}, voice ${s.voice}, speed ${s.speed}`, ...trail].join('\n')); return true; }
+
 // ---- Speaking ----
-let sayId = 0, lines = []; const speaker = sentences(t => say(t));
+let sayId = 0, lines = [], held = [], saying = ['', '']; const speaker = sentences(t => say(t));
 function say(text, { force } = {}) {
   const t = speakable(text); if (!t) return; show('said', { text: t });
-  if (!S().speak && !force) return; const id = ++sayId; lines.push(t);
-  if (voiceOk) voice.postMessage({ type: 'say', id, text: t, voice: S().voice, speed: S().speed }); else to(engine, 'read', { id, text: t });
+  trace('SAY', t); if (!S().speak && !force) return; const id = ++sayId; lines.push(t);
+  // While its voice is still loading, the words wait: two voices at once is a mess.
+  if (voiceOk) voice.postMessage({ type: 'say', id, text: t, voice: S().voice, speed: S().speed, lang: tongue(t) }); else if (voice && Date.now() - voiceAt < 30000) held.push({ id, text: t }); else to(engine, 'read', { id, text: t });
 }
-function hush() { speaker.clear(); lines = []; if (voiceOk) voice.postMessage({ type: 'hush' }); to(engine, 'hush'); speakingNow = false; state(); }
+function unhold() { for (const h of held.splice(0)) if (voiceOk) voice.postMessage({ type: 'say', ...h, voice: S().voice, speed: S().speed, lang: tongue(h.text) }); else to(engine, 'read', h); }
+function hush() { if (speakingNow) trace('HUSH'); speaker.clear(); lines = []; held = []; if (voiceOk) { voice.postMessage({ type: 'hush' }); voice.postMessage({ type: 'own', on: false }); } to(engine, 'hush'); ear.speaking('', 0); speakingNow = false; state(); }
 const chime = n => to(engine, 'chime', n);
 
 // ---- Hearing ----
-const models = process.env.HR_MODELS || (app.isPackaged ? path.join(process.resourcesPath, 'models') : path.join(HERE, '../models')); let voice = null, crashes = 0;
+const models = process.env.HR_MODELS || (app.isPackaged ? path.join(process.resourcesPath, 'models') : path.join(HERE, '../models')); let voice = null, crashes = 0, voiceAt = 0, called = '';
 function startVoice() {
   if (!fs.existsSync(path.join(models, 'silero_vad.onnx'))) { console.error('The voice files are missing:', models); return; }
-  voice = utilityProcess.fork(path.join(HERE, 'voice.js'), [models], { serviceName: 'Voice', env: { ...process.env, ...(process.platform === 'linux' ? { LD_LIBRARY_PATH: path.join(HERE, '../node_modules/sherpa-onnx-linux-x64') } : {}) } });
+  voice = utilityProcess.fork(path.join(HERE, 'voice.js'), [models, dir], { serviceName: 'Voice', env: { ...process.env, ...(process.platform === 'linux' ? { LD_LIBRARY_PATH: path.join(HERE, '../node_modules/sherpa-onnx-linux-x64') } : {}) } });
   voice.on('message', m => {
-    if (m.type === 'ready') { voiceOk = true; crashes = 0; state(); hello(); }
-    if (m.type === 'talking') { hearing = m.on; to(engine, 'duck', m.on); state(); }
-    if (m.type === 'partial') { if (ear.awake(Date.now()) || ear.named(m.text)) { ear.wake(Date.now(), 4000); show('heard', { text: m.text, partial: true }); state(); } }
-    if (m.type === 'heard' && m.text) hear(m.text);
+    if (m.type === 'ready') { voiceOk = true; crashes = 0; called = S().name; voice.postMessage({ type: 'name', name: called }); if (held.length) { greeted = true; unhold(); } state(); hello(); }
+    if (m.type === 'talking') { hearing = m.on; state(); }
+    if (m.type === 'name') named(); if (m.type === 'waiting' && ear.awake(Date.now()) && !speakingNow) chime('wake'); if (m.type === 'stop' && speakingNow) stopAll();
+    if (m.type === 'partial') { if (!speakingNow && (ear.awake(Date.now()) || ear.named(m.text))) { ear.wake(Date.now(), 4000); show('heard', { text: m.text, partial: true }); state(); } }
+    if (m.type === 'heard' && m.text) hear(m.text, m);
     if (m.type === 'voice') to(engine, 'play', { id: m.id, text: m.text, samples: m.samples, rate: m.rate }); if (m.type === 'novoice') { console.error('voice:', m.error); to(engine, 'read', { id: m.id, text: m.text }); }
   });
-  voice.on('exit', () => { voiceOk = false; state(); if (!quitting && ++crashes < 4) setTimeout(startVoice, 1500 * crashes); });
+  voiceAt = Date.now(); voice.on('spawn', () => { try { os.setPriority(voice.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch {} }); // keeps talking smoothly while the free brain works hard
+  voice.on('exit', c => { trace('VOICE STOPPED', c); voiceOk = false; voice = null; unhold(); state(); if (!quitting) setTimeout(startVoice, Math.min(30000, 1500 * ++crashes)); });
 }
-function hear(text) {
-  if (process.env.HR_TEST) console.log('HEARD', text);
+setInterval(() => { if (held.length && Date.now() - voiceAt > 30000) unhold(); }, 1000);
+// The wake model caught the name, even in the middle of its own talking. It may also have heard itself say it.
+function named() {
+  trace('NAMED'); if (process.env.HR_TEST) console.log('NAMED'); const now = Date.now(); if (speakingNow && saying.some(t => t.split(' ').some(w => like(w, S().name)))) return;
+  if (!asking) { brain.hello(); hush(); } ear.wake(now, 8000); show('heard', { text: S().name, partial: true }); state();
+}
+// The tail of its own last word can arrive after it stopped talking. That must never count as an answer, least of all as a yes.
+let yourLoudness = .05;
+function hear(text, { over = false, named = false, late = false, loud = 0, seconds = 0 } = {}) {
+  trace(over ? 'HEARD-OVER' : late ? 'HEARD-LATE' : named ? 'HEARD-NAMED' : 'HEARD', `${text} (${loud.toFixed(3)}, ${seconds.toFixed(1)} s)`); if (process.env.HR_TEST) console.log('HEARD', text, over ? '(over its own voice)' : late ? '(right after)' : '', loud.toFixed(4), seconds.toFixed(1));
   const now = Date.now();
-  if (asking) { const y = yesNo(text.replace(new RegExp(`^(hey )?${S().name}[,.]? `, 'i'), '')); if (y != null) return answer(y); }
-  const r = ear.hear(text, now, { busy: thinking || speakingNow }); if (!r) return show('heard', { text, ignored: true });
+  if (late && seconds < 1.2 && loud < yourLoudness * .5) return show('heard', { text, ignored: true });
+  if (scrap(text) && !named && loud && loud < yourLoudness * .5) return show('heard', { text, ignored: true });
+  if (asking && !over && !named && scrap(text)) return show('heard', { text: 'Say “yes” or “no”', partial: true });
+  if (asking && !over) { const y = yesNo(text.replace(new RegExp(`^(hey )?${S().name}[,.]? `, 'i'), '')); if (y != null) return answer(y); }
+  const r = ear.hear(text, now, { busy: thinking || speakingNow, over, called: named }); if (!r) return show('heard', { text, ignored: true });
+  if (!late && loud) yourLoudness = Math.min(.12, Math.max(.03, yourLoudness * .7 + loud * .3));
   if (r.stop) { show('heard', { text }); return stopAll(); }
   if (r.wake) { brain.hello(); hush(); chime('wake'); show('heard', { text }); return state(); }
   if (r.more) return show('heard', { text: r.soFar + ' …', partial: true });
@@ -211,16 +232,17 @@ const learned = () => ({ own: { ...own.sum(), now: study.now }, facts: memory.da
 
 // ---- Settings and the app's own pages ----
 let link = null; link = makeLink({ port: +process.env.HR_PORT || undefined, hands: () => S().handsOn, changed: () => setTimeout(state, 50) });
-function set(p) { const was = { ...S() }; store.set(p); const s = S(); if (was.handsOn !== s.handsOn) link.hands(s.handsOn); if (was.boot !== s.boot && app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.boot, args: ['--quiet'] }); if (!s.listen) hearing = false; to(engine, 'settings', s); show('settings', full()); state(); menu(); }
+function set(p) { const was = { ...S() }; store.set(p); const s = S(); if (was.handsOn !== s.handsOn) link.hands(s.handsOn); if (was.boot !== s.boot && app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.boot, args: ['--quiet'] }); if (!s.listen) hearing = false; if (voiceOk && s.name !== called) { called = s.name; voice.postMessage({ type: 'name', name: called }); } to(engine, 'settings', s); show('settings', full()); state(); menu(); }
 const full = () => ({ ...S(), hasKey: !!store.key(), models: MODELS, gestures: GESTURES, acts: Object.fromEntries(Object.keys(ACTS).map(a => [a, label(a, S())])), version: app.getVersion(), free: freeState() });
 const ON = {
   audio: d => { if (voiceOk && S().listen) voice.postMessage({ type: 'audio', samples: d }); }, level: d => show('level', d), pointer, gesture, hold: d => show('hold', d), lm: d => to(hud, 'lm', d), hover: on => over.setIgnoreMouseEvents(!(on && asking), { forward: true }),
-  spoke(d) { if (d.start) { speakingNow = true; ear.speaking(lines.slice(-6).join(' '), Date.now() + d.seconds * 1000 + 600); show('speaking', { text: d.text }); } else if (d.idle) { speakingNow = false; lines = []; if (follow && !thinking) ear.wake(Date.now(), follow); follow = 0; } state(); },
-  mic: d => { micOk = d.ok; show('mic', d); state(); }, cam: d => show('cam', d), command: t => command(t), talk() { hush(); if (!S().listen) set({ listen: true }); ear.wake(Date.now(), 10000); chime('wake'); state(); }, stop: stopAll, answer, ui, set,
+  spoke(d) { if (d.start) { trace('TALKING', d.text); speakingNow = true; saying = [d.text, saying[0]]; if (voiceOk) voice.postMessage({ type: 'own', on: true, text: lines.slice(-6).join(' ') }); ear.speaking(lines.slice(-6).join(' '), Date.now() + d.seconds * 1000 + 600); show('speaking', { text: d.text }); } else if (d.idle) { speakingNow = false; lines = []; saying = ['', '']; ear.speaking('', 0); if (voiceOk) voice.postMessage({ type: 'own', on: false }); if (follow && !thinking) ear.wake(Date.now(), follow); follow = 0; } state(); },
+  mic: d => { micOk = d.ok; micName = d.name || d.why || ''; trace('MIC', micName); show('mic', d); state(); }, cam: d => { if (d.fps == null) { trace('CAMERA', `${d.name || ''} ${d.why || d.note || (d.ok ? 'works' : '')}`); to(engine, 'look', hud.isVisible()); } show('cam', d); }, pic: d => { if (hud.isVisible()) to(hud, 'pic', d); }, camera: () => to(engine, 'camera'), command: t => command(t), talk() { hush(); if (!S().listen) set({ listen: true }); ear.wake(Date.now(), 10000); chime('wake'); state(); }, stop: stopAll, answer, ui, set,
   learn({ what, id, op }) { if (what === 'own') return own.forget(id); if (op === 'remove') ({ facts: memory.forget, lessons: memory.unlesson, skills: memory.unlearn, phrases: k => memory.phrase(k, null), abilities: abilities.remove })[what]?.(id); if (what === 'abilities' && op === 'undo') abilities.undo(id); if (what === 'abilities' && (op === 'on' || op === 'off')) abilities.set(id, op === 'off'); show('learned', learned()); },
   try: () => { hush(); say(`Hello. I’m ${S().name}. This is how I sound.`, { force: true }); }, console: () => shell.openExternal('https://platform.claude.com/settings/keys'), credits: () => shell.openExternal('https://claude.ai/settings/billing'), ollama: () => shell.openExternal('https://ollama.com/download/windows'), pull: n => ollama.pull(n).then(ok => { if (ok) say('My new free brain is ready.'); }).catch(e => show('pullfail', /space/i.test(e.message) ? 'There isn’t enough room on the disk for it.' : `The download stopped: ${e.message}`)), unpull: () => ollama.pulling?.stop(), free: () => ollama.start(),
 };
-const ASK = { init: () => ({ settings: full(), learned: learned(), spent: store.spent.get(), data: dir }), async key(k) { if (!k) { await store.setKey(''); set({}); return { ok: true }; } const r = await brain.test(String(k).trim(), S().model in MODELS ? S().model : 'claude-opus-5-6'); if (r.ok) { if (!await store.setKey(k)) return { ok: false, why: 'Windows couldn’t lock the key away safely, so I didn’t save it.' }; set({}); } return r; }, system: stats, devices: () => null };
+const ASK = {
+  report, init: () => ({ settings: full(), learned: learned(), spent: store.spent.get(), data: dir }), async key(k) { if (!k) { await store.setKey(''); set({}); return { ok: true }; } const r = await brain.test(String(k).trim(), S().model in MODELS ? S().model : 'claude-opus-5-6'); if (r.ok) { if (!await store.setKey(k)) return { ok: false, why: 'Windows couldn’t lock the key away safely, so I didn’t save it.' }; set({}); } return r; }, system: stats, devices: () => null };
 ipcMain.on('hr', (e, c, d) => { if (ours(e.senderFrame?.url) && Object.hasOwn(ON, c)) ON[c](d); }); ipcMain.handle('hr', (e, c, d) => ours(e.senderFrame?.url) && Object.hasOwn(ASK, c) ? ASK[c](d) : null);
 let cpu0 = os.cpus(); function stats() { const c = os.cpus(); let idle = 0, all = 0; c.forEach((x, i) => { for (const k in x.times) { const d = x.times[k] - (cpu0[i]?.times[k] || 0); all += d; if (k === 'idle') idle += d; } }); cpu0 = c; return { cpu: all ? 1 - idle / all : 0, mem: 1 - os.freemem() / os.totalmem(), up: os.uptime(), host: os.release(), app: win.active().title }; }
 let tray = null; function menu() { tray?.setContextMenu(Menu.buildFromTemplate([{ label: `Show ${S().name}`, click: () => ui('big') }, { label: 'Hand control', type: 'checkbox', checked: S().handsOn, click: i => set({ handsOn: i.checked }) }, { label: 'Listen for my voice', type: 'checkbox', checked: S().listen, click: i => set({ listen: i.checked }) }, { type: 'separator' }, { label: 'Quit', click: () => app.quit() }])); }

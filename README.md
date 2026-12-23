@@ -4,7 +4,7 @@ Control videos with your hand, using a camera. No touching, no remote.
 
 There are three versions:
 
-- **[Desktop app](desktop/README.md)** (Windows): an assistant you talk to, that also controls the whole laptop by hand, runs a free AI on your own computer, and keeps learning. [Download](https://github.com/carrot1200/hand-remote/releases/download/desktop-v0.1.0/HandRemoteDesktop-Setup.exe)
+- **[Desktop app](desktop/README.md)** (Windows): an assistant you talk to, that also controls the whole laptop by hand, runs a free AI on your own computer, and keeps learning. [Download](https://github.com/carrot1200/hand-remote/releases/latest/download/HandRemoteDesktop-Setup.exe)
 - **Chrome extension** (`chrome-extension/` folder): works on any website in Chrome on a computer, including Netflix, Prime Video, Disney+ and YouTube.
 - **Web page**: [carrot1200.github.io/hand-remote](https://carrot1200.github.io/hand-remote). Open it on your phone, paste a YouTube link or open a video file, and control it by hand. It can only control videos inside the page itself.
 

@@ -81,3 +81,6 @@ test('reads search results and pages as plain text, and never opens your home ne
   const menu = ['Home', 'News', 'Shop', 'About us', 'Contact', 'Log in', 'Afrikaans'].map(x => `<li>${x}</li>`).join(''), long = 'Octopuses have three hearts and blue blood in every ocean. '.repeat(15); assert.equal(web.article(`<body><ul>${menu}</ul><main><header>Top</header><ul>${menu}</ul><p>${long}</p><p>Hearts</p><p>3</p></main><div>${long}</div>`), long.trim() + '\nHearts\n3'); assert.match(web.article(`<body><p>${long}</p><p>50 F</p>`), /50 F$/);
   const d = describe([row('Text', 'Hello', 1), row('Button', 'OK', 2, { on: false }), row('Hyperlink', '', 3), row('Edit', '', 4, { value: 'abc', focus: true })], 'T'); assert.equal(d.text, 'Window: T\ntext: Hello\n[1] button "OK" (greyed out)\n[2] text box = "abc" (typing goes here)');
 });
+test('a tool call written as text is done, not read aloud', async () => {
+  const x = await setup(['Sure! {"name": "type", "parameters": {"text": "Hello {you}"}}', 'It is written.']); const r = await x.brain.run('write hello'); assert.ok(x.win.log.some(l => l.includes('Hello {you}')), x.win.log.join('|')); assert.equal(r.say, 'It is written.'); x.srv.close();
+});

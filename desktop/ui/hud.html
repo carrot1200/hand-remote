@@ -4,7 +4,8 @@
   <aside id="left">
     <section id="clock"><time id="time"></time><span id="date"></span></section>
     <section><h2>Computer</h2><div class="gauge"><span>Processor</span><canvas data-g="cpu"></canvas><b id="cpu"></b></div><div class="gauge"><span>Memory</span><canvas data-g="mem"></canvas><b id="mem"></b></div><div class="gauge" id="batRow" hidden><span>Battery</span><canvas data-g="bat"></canvas><b id="bat"></b></div></section>
-    <section id="handBox"><h2>Hands <button class="tg" id="handsOn" aria-pressed="false"></button></h2><div class="view"><video id="pv" muted playsinline></video><canvas id="cv"></canvas><p id="camMsg"></p></div><div id="hold"><span></span><i></i></div></section>
+    <section id="handBox"><h2>Hands <button class="tg" id="handsOn" aria-pressed="false"></button></h2><div class="view"><canvas id="pv"></canvas><canvas id="cv"></canvas><p id="camMsg"></p></div><p id="camNote" hidden></p><select id="camPick" aria-label="Camera" title="Camera"></select><div id="hold"><span></span><i></i></div></section>
+    <section id="micBox"><h2>Microphone</h2><div id="micBar"><i></i></div><select id="micPick" aria-label="Microphone" title="Microphone"></select></section>
   </aside>
   <section id="center"><div id="core"></div><div id="talk"><p id="you" aria-live="polite"></p><p id="it" aria-live="polite"></p></div>
     <form id="cmd"><button type="button" id="mic" title="Talk (Ctrl+Alt+J)">Talk</button><input id="text" autocomplete="off" aria-label="Type a request"><button type="button" id="stop" hidden>Stop</button></form></section>

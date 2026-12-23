@@ -1,7 +1,7 @@
 {
   "name": "hand-remote-desktop",
   "productName": "Hand Remote Desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Control your whole Windows laptop with your hand and your voice, with an AI assistant.",
   "author": "carrot1200",
   "private": true,
