@@ -20,7 +20,7 @@ export function makeOllama({ url = 'http://127.0.0.1:11434', list, vram = 0, cha
   }
   return {
     get on() { return on; }, get models() { return models; }, get list() { return api; }, get pulling() { return pulling; }, set list(l) { api = l; }, vram: () => vram, set gpu(g) { vram = g; },
-    installed: () => on || !!exe(), refresh, best: () => pick(api, vram),
+    installed: () => on || !!exe(), refresh, best: () => !vram && api.find(l => models.some(m => m.name === l.name && m.tools)) || pick(api, vram), // an unknown graphics card: what's here already is fine
     // Ollama is there but asleep: wake it (and put it back to sleep when we quit).
     async start() { if (await refresh()) return true; const p = exe(); if (!p) return false; child ??= spawn(p, ['serve'], { windowsHide: true, stdio: 'ignore' }).on('exit', () => { child = null; }).on('error', () => { child = null; }); for (let i = 0; i < 30; i++) { await new Promise(r => setTimeout(r, 500)); if (await refresh()) return true; } return false; },
     // Which model "automatic" means: the best one on the list that's here, else the biggest that fits and can use tools.
