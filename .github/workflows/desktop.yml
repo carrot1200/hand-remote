@@ -18,7 +18,7 @@ jobs:
       - run: |
           npm ci --no-audit --no-fund & npm_pid=$!; curl -fsSL --retry 4 -o "$RUNNER_TEMP/ollama.zip" https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip && mkdir -p "$LOCALAPPDATA/Programs/Ollama" && /c/Windows/System32/tar.exe -xf "$(cygpath -w "$RUNNER_TEMP/ollama.zip")" -C "$(cygpath -w "$LOCALAPPDATA/Programs/Ollama")" --exclude '*cuda*' --exclude '*vulkan*' --exclude '*mlx*'; wait $npm_pid
       - run: |
-          ("$LOCALAPPDATA/Programs/Ollama/ollama.exe" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ; sleep 5; "$LOCALAPPDATA/Programs/Ollama/ollama.exe" pull qwen3.5:4b 2>&1 | tail -c 200; for t in qwen3.5 qwen3.6 qwen3.7 qwen3.8 qwen4 gemma4 gemma5; do echo "$t $(curl -s https://registry.ollama.ai/v2/library/$t/manifests/latest | head -c 80)"; done; for t in 2b 4b 9b 27b; do echo "size $t $(curl -s https://registry.ollama.ai/v2/library/qwen3.5/manifests/$t | grep -o '"size":[0-9]*' | cut -d: -f2 | paste -sd+ | bc)"; done; powershell -c "Get-Process ollama | Stop-Process"
+          ("$LOCALAPPDATA/Programs/Ollama/ollama.exe" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ; sleep 5; "$LOCALAPPDATA/Programs/Ollama/ollama.exe" pull qwen3.5:4b 2>&1 | tail -c 200; node -e "for (const m of require('./free-models.json').models) fetch('https://registry.ollama.ai/v2/library/' + m.name.replace(':', '/manifests/')).then(r => r.json()).then(j => { const gb = (j.layers || []).reduce((a, l) => a + l.size, 0) / 1e9; console.log('model', m.name, gb.toFixed(2), 'GB, listed as', m.gb); if (!gb || Math.abs(gb - m.gb) > .6) process.exitCode = 1; })"; powershell -c "Get-Process ollama | Stop-Process"
       - run: npm run prepare-ui
       - run: npm run test:free
   windows:
