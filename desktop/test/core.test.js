@@ -59,7 +59,7 @@ test('stop works in the middle, and the talk goes on after', async () => {
 });
 test('carries on without the extras if the account refuses them, and explains errors', async () => {
   const x = await setup([{ status: 400, message: 'betas not available' }, ['Fine.']]); assert.equal((await x.brain.run('hi')).say, 'Fine.'); assert.equal(x.srv.seen[1].fallbacks, undefined); x.srv.close();
-  const y = await setup([{ status: 400, message: 'Your credit balance is too low' }, { status: 400, message: 'Your credit balance is too low' }]); assert.match((await y.brain.run('hi')).say, /out of credit/); assert.deepEqual(await y.brain.test('good', 'claude-opus-5-6'), { ok: true }); assert.match((await y.brain.test('bad', 'claude-opus-5-6')).why, /key/); y.srv.close();
+  const y = await setup([{ status: 400, message: 'Your credit balance is too low' }, { status: 400, message: 'Your credit balance is too low' }]); assert.match((await y.brain.run('hi')).say, /credit is used up/); assert.deepEqual(await y.brain.test('good', 'claude-opus-5-6'), { ok: true }); assert.match((await y.brain.test('bad', 'claude-opus-5-6')).why, /key/); y.srv.close();
   const z = await setup([], { key: '' }); assert.ok((await z.brain.run('hi')).needKey); z.srv.close(); const l = await setup([['x']], { settings: { limit: .000001 } }); await l.brain.run('a'); assert.match((await l.brain.run('b')).say, /limit/); l.srv.close();
 });
 test('looks back, learns, and improves its own code', async () => {

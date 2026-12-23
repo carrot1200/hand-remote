@@ -7,7 +7,7 @@ const here = import.meta.dirname, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'h
 const jpg = (n, b) => console.log(`IMG ${n} ${b.toString('base64')}`);
 test('the finished app on Windows', async t => {
   const r = spawnSync(process.execPath, [path.join(here, '../speak-file.js'), wav, '10', 'Jarvis, open Notepad.', '120'], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr);
-  fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ ready: true, handsOn: false, limit: 10 })); const shots = [];
+  fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ ready: true, handsOn: false, limit: 10, study: false, model: 'claude-opus-5-6' })); const shots = [];
   const lastImage = r => { for (const c of r.messages.at(-1).content) for (const x of Array.isArray(c.content) ? c.content : []) if (x.type === 'image') shots.push(Buffer.from(x.source.data, 'base64')); };
   const srv = await mockClaude([[['computer', 'screenshot'], ['windows', { action: 'list' }]], r => { lastImage(r); return [['computer', 'type', { text: 'Typed by the brain. ' }], ['powershell', { command: 'Get-Date', why: 'x' }], ['powershell', { command: `Set-Content '${path.join(dir, 'made.txt')}' yes`, why: 'Make a small file' }]]; }, ['All done.'],
     [['computer', 'wait', { duration: 60 }]],

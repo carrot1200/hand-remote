@@ -26,6 +26,7 @@ const f = {
   GetWindowTextW: u.func('int __stdcall GetWindowTextW(intptr_t h, _Out_ uint16_t *buf, int n)'),
   GetClassNameW: u.func('int __stdcall GetClassNameW(intptr_t h, _Out_ uint16_t *buf, int n)'),
   GetWindowLongW: u.func('long __stdcall GetWindowLongW(intptr_t h, int i)'),
+  GetWindowRect: u.func('bool __stdcall GetWindowRect(intptr_t h, _Out_ int *r)'),
   GetWindow: u.func('intptr_t __stdcall GetWindow(intptr_t h, uint32 c)'),
   GetForegroundWindow: u.func('intptr_t __stdcall GetForegroundWindow()'),
   SetForegroundWindow: u.func('bool __stdcall SetForegroundWindow(intptr_t h)'),
@@ -121,6 +122,7 @@ export function windows() {
   f.EnumWindows(h => { if (f.IsWindowVisible(h) && !f.GetWindow(h, 4) && !(f.GetWindowLongW(h, -20) & 0x80)) { const t = title(h); if (t && t !== 'Program Manager') out.push({ h, title: t, minimized: f.IsIconic(h), pid: pidOf(h) }); } return true; }, 0);
   return out.filter(w => w.pid !== process.pid && w.title !== 'Windows Input Experience');
 }
+export const rect = h => { const b = Buffer.alloc(16); return f.GetWindowRect(h, b) ? { x: b.readInt32LE(0), y: b.readInt32LE(4), w: b.readInt32LE(8) - b.readInt32LE(0), h: b.readInt32LE(12) - b.readInt32LE(4) } : null; };
 export function findWindow(q) {
   const s = String(q || '').toLowerCase().trim(), L = windows(); if (!s) return null;
   return L.find(w => w.title.toLowerCase() === s) || L.find(w => w.title.toLowerCase().includes(s)) || L.find(w => s.split(/\s+/).every(p => w.title.toLowerCase().includes(p))) || null;
@@ -158,4 +160,6 @@ export const launch = id => spawn('explorer.exe', ['shell:AppsFolder\\' + id], {
 const E = process.env, CHROME = [E.ProgramFiles, E['ProgramFiles(x86)'], E.LOCALAPPDATA].filter(Boolean).map(d => path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'));
 // Opens a web page in Chrome (where the Hand Remote extension lives). False if Chrome isn't installed.
 export function chrome(url) { const p = CHROME.find(x => fs.existsSync(x)); if (!p) return false; spawn(p, [url], { detached: true, stdio: 'ignore' }).unref(); return true; }
+// Every graphics card and its memory in GB, biggest first.
+export async function graphics() { const r = await powershell(`Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ n = $_.DriverDesc; m = [double]$_.'HardwareInformation.qwMemorySize' } } | ConvertTo-Json -Compress`); try { const L = JSON.parse(r.out); return (Array.isArray(L) ? L : [L]).filter(x => x.n).map(x => ({ name: x.n, gb: Math.round(x.m / 2 ** 30 * 10) / 10 })).sort((a, b) => b.gb - a.gb); } catch { return []; } }
 export const brightness = p => powershell(`(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop) | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=[uint32]1;Brightness=[byte]${Math.round(Math.min(100, Math.max(0, p)))}} | Out-Null`);

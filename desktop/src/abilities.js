@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import { tidy } from './commands.js';
 const key = s => String(s || '').trim().toLowerCase().slice(0, 60);
-const MAY = new Set(['open', 'windows', 'system', 'player', 'powershell', 'read_file', 'write_file', 'ask_permission', 'reflex']);
-export const API = `The code is the body of an async JavaScript function. It has: input (what you pass to run_ability); await use(tool, input) for your own tools (${[...MAY].join(', ')}), which throws if the tool fails; await screen(action, input) for the computer actions such as left_click, key, type, scroll, with screenshot coordinates; await color(x, y) → "#rrggbb"; await sleep(ms); say(text) to speak; log(text). It can't see pictures, use the internet directly or run longer than 3 minutes. Return a short text.`;
+const MAY = new Set(['open', 'windows', 'system', 'player', 'powershell', 'read_file', 'write_file', 'ask_permission', 'reflex', 'read_window', 'click', 'type', 'press', 'scroll', 'web']);
+export const API = `The code is the body of an async JavaScript function. It has: input (what you pass to run_ability); await use(tool, input) for your own tools (${[...MAY].join(', ')}), which throws if the tool fails (use('click', { text: 'Save' }) presses the button that says Save in the window in front, use('type', { text }), use('press', { keys: 'ctrl+s' }), use('read_window') gives its text, use('web', { search }) looks something up); await screen(action, input) for the computer actions such as left_click, key, type, scroll, with screenshot coordinates; await color(x, y) → "#rrggbb"; await sleep(ms); say(text) to speak; log(text). It can't see pictures, use the internet directly or run longer than 3 minutes. Return a short text.`;
 
 export function makeAbilities({ file, sandbox, tools, pixel, say, changed = () => {} }) {
   let A = {}; try { A = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') try { fs.copyFileSync(file, file + '.broken'); } catch {} }

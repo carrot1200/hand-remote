@@ -1,8 +1,8 @@
 // Settings, the Claude key (locked with Windows' own encryption) and what was spent this month.
 import fs from 'node:fs'; import path from 'node:path';
 import { DEFAULTS as HANDS } from '../ui/hands/shared.js';
-const DEF = { name: 'Jarvis', callMe: '', voice: 9, speed: 1.05, speak: true, listen: true, mic: '', camera: '', handsOn: true, locked: false, map: HANDS.map, step: 10, hold: 350, swipe: 18, model: 'claude-opus-5-6', effort: 'low', limit: 10, improve: true, orb: true, boot: false, ready: false, spent: { month: '', usd: 0, review: 0 } };
-const CHECK = { voice: v => Number.isInteger(v) && v >= 0 && v < 10, speed: v => v >= .7 && v <= 1.5, step: v => v >= 1 && v <= 120, hold: v => v >= 200 && v <= 1500, limit: v => v >= 0 && v <= 10000, name: v => /^[\p{L}][\p{L} '-]{1,19}$/u.test(v), callMe: v => v.length <= 30, effort: v => ['low', 'medium', 'high'].includes(v) };
+const DEF = { name: 'Jarvis', callMe: '', voice: 9, speed: 1.05, speak: true, listen: true, mic: '', camera: '', handsOn: true, locked: false, map: HANDS.map, step: 10, hold: 350, swipe: 18, model: '', study: true, offered: '', effort: 'low', limit: 10, improve: true, orb: true, boot: false, ready: false, spent: { month: '', usd: 0, review: 0 } };
+const CHECK = { voice: v => Number.isInteger(v) && v >= 0 && v < 10, speed: v => v >= .7 && v <= 1.5, step: v => v >= 1 && v <= 120, hold: v => v >= 200 && v <= 1500, limit: v => v >= 0 && v <= 10000, model: v => v === '' || /^claude-[\w-]+$/.test(v) || /^local:[\w.\/:-]{1,120}$/.test(v), name: v => /^[\p{L}][\p{L} '-]{1,19}$/u.test(v), callMe: v => v.length <= 30, effort: v => ['low', 'medium', 'high'].includes(v) };
 export async function makeStore(dir, safe) {
   const file = path.join(dir, 'settings.json'), kf = path.join(dir, 'key.bin'); let S = structuredClone(DEF), key = '';
   try { const o = JSON.parse(fs.readFileSync(file, 'utf8')); S = { ...S, ...o, map: { ...S.map, ...o.map } }; } catch {}

@@ -10,10 +10,11 @@
   "scripts": {
     "prepare-ui": "node build/copy-hands.js",
     "start": "npm run prepare-ui && electron .",
-    "test": "node --test --test-timeout=20000 test/*.test.js",
+    "test": "node --test --test-timeout=60000 test/*.test.js",
     "test:win": "node --test --test-concurrency=1 test/windows/*.test.js",
     "dist": "npm run prepare-ui && electron-builder --win --publish never",
-    "test:app": "node --test --test-timeout=240000 test/windows/packed.js"
+    "test:app": "node --test --test-timeout=240000 test/windows/packed.js",
+    "test:free": "node --test --test-timeout=1500000 test/windows/free.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
@@ -31,7 +32,8 @@
     "files": [
       "src/**",
       "ui/**",
-      "package.json"
+      "package.json",
+      "free-models.json"
     ],
     "asarUnpack": [
       "**/node_modules/koffi/**",

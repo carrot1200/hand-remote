@@ -27,6 +27,17 @@ export function makeCommands(d) {
   const onWin = async (q, f, done) => { if (!q || /^(this|it|that|the window|this window|window)$/.test(q)) await d.front?.(); const w = !q || /^(this|it|that|the window|this window|window)$/.test(q) ? win.active() : win.findWindow(ALIAS[q] || q); if (!w?.h) return null; await f(w.h); return { say: done }; };
   const act = (a, say) => async () => { await d.act(a); return { say, quiet: true }; };
   const R = [
+    // Studying and its own brain.
+    [/^stop (?:studying|learning|the studying)$/, () => ({ say: d.study.stop() ? 'I’ll stop there. I keep what I learned.' : 'I’m not studying right now.' })],
+    [/^(?:go |go and |start |keep |please )*(?:study(?:ing)?|learn(?:ing)?|research(?:ing)?|train(?:ing)?|practi[cs](?:e|ing)|get(?:ting)? smarter)(?: yourself| something(?: new)?| more| new things| stuff| again| your brain)*$/, () => d.study.go('')],
+    [/^(?:improve|upgrade|teach) (?:yourself|your code|your brain|your own (?:code|brain))$/, () => d.study.go('how to become a better AI assistant')],
+    [/^(?:go |go and |start |keep )?(?:study(?:ing)?|learn(?:ing)?|research(?:ing)?|read up)(?: more| something)?(?: (?:about|on|up on))? (?!that |this |my |from )(.+)$/, (m, raw) => d.study.go(raw.replace(/^.*?\b(?:study(?:ing)?|learn(?:ing)?|research(?:ing)?|read up)\b(?: more| something)?(?: (?:about|on|up on)\b)?\s*/i, '').replace(/[.!?]+$/, '') || m[1])],
+    [/^(?:what (?:did you|have you) (?:learn(?:ed|t)?|studied|study|been (?:studying|learning))(?: (?:today|lately|so far|recently))?|what are you (?:studying|learning)|how(?:'s| is) (?:your (?:own )?brain|the studying)(?: doing| going)?|how smart are you(?: now)?|are you (?:getting )?smarter(?: now)?)$/, () => ({ say: d.study.report() })],
+    // Which big brain it uses.
+    [/^(?:use|switch to|change to|go back to) (?:the |your |my )?(?:free|local|offline|own computer's)(?: (?:brain|model|ai|one))?$/, () => d.model('')],
+    [/^(?:use|switch to|change to) (?:the )?(?:claude|paid|cloud)(?: (opus|sonnet|haiku))?(?: (?:brain|model|ai|one))?$/, m => d.model('claude ' + (m[1] || 'opus'))],
+    [/^(?:use|switch to|change to) (?:the )?(.+?) (?:model|brain)$/, m => d.model(m[1])],
+    [/^(?:which|what) (?:brain|model|ai)(?: model)? (?:are you using|is this|do you use|are you)$/, () => d.model()],
     [/^(?:open|launch|start|go to|run|bring up|pull up)(?: up)? (.+)$/, m => open(m[1])],
     [/^(?:switch to|focus(?: on)?|show me) (.+)$/, async m => { const w = win.findWindow(ALIAS[m[1]] || m[1]); if (!w) return null; d.ui('small'); await win.focus(w.h); return { say: 'Here it is.' }; }],
     [/^(?:close|quit|exit)(?: the| my)?(?: (.+?))?(?: app| window)?$/, m => onWin(m[1], h => win.show(h, 'close'), 'Closed.')],
