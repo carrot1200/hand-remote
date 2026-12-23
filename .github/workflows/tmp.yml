@@ -1,0 +1,10 @@
+name: Window test
+on: { push: { branches: [tmp-window-test] } }
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./t.ps1
