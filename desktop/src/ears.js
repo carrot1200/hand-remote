@@ -9,6 +9,8 @@ export function spell(name, pieces) {
   const cut = x => { const o = []; for (let r = '▁' + x; r;) { let n = r.length; while (n && !pieces.has(r.slice(0, n))) n--; if (!n) return null; o.push(r.slice(0, n)); r = r.slice(n); } return o; };
   const L = [w, ...(w === 'JARVIS' ? ['GARVIS', 'CHARVIS', 'DARVIS', 'JERVIS', 'JARVICE'] : [])].map(x => x.split(/\s+/).map(cut)); return [...new Set(L.filter(x => x.every(Boolean)).map(x => x.flat().join(' ')))];
 }
+// You interrupted it: words it was saying itself can stick to the start of yours. They go.
+export function notOwn(text, own) { const f = s => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim(), o = ` ${f(own)} `, w = text.split(/\s+/); let n = 0; for (let k = 2; k <= w.length; k++) if (o.includes(` ${f(w.slice(0, k).join(' '))} `)) n = k; return w.slice(n).join(' '); }
 export function makeEars({ so, dir, tmp, send, threads = 2 }) {
   const H = path.join(dir, 'hear') + path.sep, W = path.join(dir, 'wake') + path.sep, feat = { sampleRate: RATE, featureDim: 80 };
   const vad = new so.Vad({ sileroVad: { model: path.join(dir, 'silero_vad.onnx'), threshold: .35, minSpeechDuration: .1, minSilenceDuration: .55, maxSpeechDuration: 25, windowSize: 512 }, sampleRate: RATE, numThreads: 1, provider: 'cpu' }, 60);
@@ -19,7 +21,7 @@ export function makeEars({ so, dir, tmp, send, threads = 2 }) {
   let own = false, ownText = '', named = null; // own: it's talking itself. named: you just said the name, and this is what follows.
   function clear(keep = 0) { vad.reset(); fedVad = 0; while (!vad.isEmpty()) vad.pop(); const a = join(talk); talk = []; talkLen = 0; rest = new Float32Array(0); if (on) { on = false; send({ type: 'talking', on }); } return keep ? a.slice(-keep) : a.slice(0, 0); }
   // Someone said the name: forget what came before it, and listen to what follows.
-  function called(before, tail = 0) { if (named && now - named.at < RATE * 1.2) return; const a = clear(before); named = { at: now, cut: Math.max(0, a.length - tail), spoke: false, told: false }; send({ type: 'name' }); eat(a); }
+  function called(before, tail = 0) { if (named && now - named.at < RATE * 1.2) return; const a = clear(before); named = { at: now, cut: Math.max(0, a.length - tail), spoke: false, told: false, own: own ? ownText : '' }; send({ type: 'name' }); eat(a); }
   // Only what comes after the name. → null if the name isn't in there
   function after(text, any) { const w = text.split(/\s+/), i = w.findLastIndex((x, k) => (any || k < 8) && like(x, name)); return i >= 0 ? w.slice(i + 1).join(' ') : null; }
   function eat(chunk) {
@@ -38,7 +40,7 @@ export function makeEars({ so, dir, tmp, send, threads = 2 }) {
       const seg = vad.front(false), n = named, late = !own && onAt - ownEnd < RATE * .9, end = seg.start + seg.samples.length; vad.pop();
       const part = at => read(buf.slice(Math.max(0, at - from), Math.max(0, end + RATE * .6 - from))); let text = part(seg.start - RATE * .5);
       if (n) { // Read it with the name in it, then take the name off. Sound that is cut in the middle is heard badly.
-        const cut = n.any ? 0 : n.cut, t = after(text, n.any); text = t ?? (cut <= seg.start ? text : end - cut < RATE * .3 ? '' : part(cut)); if ((!text || scrap(text)) && n.part) text = after(n.part, n.any) || text;
+        const cut = n.any ? 0 : n.cut, t = after(text, n.any); text = t ?? (cut <= seg.start ? text : end - cut < RATE * .3 ? '' : part(cut)); if ((!text || scrap(text)) && n.part) text = after(n.part, n.any) || text; if (n.own) text = notOwn(text, n.own) || (t ? text : ''); // “Jarvis, open Spotify” counts, also right after it offered to open Spotify
         if (seg.samples.length < RATE * .6 && scrap(text)) text = ''; if (!/[\p{L}\p{N}]/u.test(text)) { if (!n.told) { n.told = true; send({ type: 'waiting' }); } n.cut = end; n.any = n.spoke = false; continue; } named = null; // only a bit of sound after the name? Then the command is still to come
       }
       // Your name for it came through, but its own voice covers the rest. Be quiet and listen, rather than guess.
