@@ -24,10 +24,10 @@ test('clicks, right-clicks and double-clicks', async () => {
   clear(); await win.click({ x: ox + 400, y: oy + 120, count: 2 }); await sleep(200); assert.ok(read().includes('dbl'), read().join());
 });
 test('drags', async () => { await sleep(600); clear(); await win.drag(ox + 320, oy + 70, ox + 450, oy + 150); await sleep(200); const L = read(); assert.ok(L[0].startsWith('pdown 20,20'), L.join(' ')); assert.ok(L.at(-1).startsWith('pup 150,100'), L.join(' ')); });
-test('scrolls', async () => { win.move(ox + 100, oy + 300); await sleep(50); clear(); win.wheel(-3); await sleep(300); assert.ok(read().some(x => x === 'wheel -360'), read().join()); });
+test('scrolls', async () => { win.move(ox + 450, oy + 300); await sleep(50); clear(); win.wheel(-3); await sleep(300); assert.ok(read().some(x => x === 'wheel -360'), read().join()); });
 test('types, with accents, new lines and shortcuts', async () => {
   await win.click({ x: ox + 200, y: oy + 270 }); clear(); await win.type('Olá, Jarvis! 1+1=2 ✓\nline two'); await sleep(400); assert.equal(read().filter(x => x.startsWith('text')).at(-1), 'text Olá, Jarvis! 1+1=2 ✓|line two');
-  clear(); await win.key('ctrl+a'); await win.key('BackSpace'); await sleep(200); assert.equal(read().filter(x => x.startsWith('text')).at(-1), 'text ');
+  clear(); await win.key('ctrl+Home'); await win.key('ctrl+shift+End'); await win.key('BackSpace'); await sleep(200); assert.equal(read().filter(x => x.startsWith('text')).at(-1), 'text ');
   clear(); await win.key('ctrl+shift+F5'); await win.key('Left', { repeat: 3 }); await sleep(200); assert.ok(read().includes('key F5, Shift, Control'), read().join(' ; ')); assert.equal(read().filter(x => x === 'key Left').length, 3);
 });
 test('sees the screen', async () => { const { w, h } = win.size(), t = Date.now(), s = win.grab(), ms = Date.now() - t; assert.equal(s.data.length, w * h * 4); const at = ((oy + 60) * w + ox + 310) * 4; assert.deepEqual([...s.data.subarray(at, at + 3)], [77, 106, 255]); const p = win.grab(ox + 310, oy + 60, 2, 2); assert.deepEqual([...p.data.subarray(0, 3)], [77, 106, 255]); let n = 0; const t2 = Date.now(); while (Date.now() - t2 < 1000) { win.grab(ox + 310, oy + 60, 4, 4); n++; } console.log(`screen ${w}x${h} seen in ${ms} ms; ${n} small looks a second`); });
