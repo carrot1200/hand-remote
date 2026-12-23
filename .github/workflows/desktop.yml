@@ -1,0 +1,18 @@
+name: Desktop app
+on:
+  push:
+    branches: [desktop-app]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          [Environment]::OSVersion.VersionString
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          [System.Windows.Forms.Cursor]::Position = '321,234'
+          [System.Windows.Forms.Cursor]::Position
