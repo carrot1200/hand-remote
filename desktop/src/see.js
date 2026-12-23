@@ -5,13 +5,13 @@ const PS = String.raw`
 $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; [Console]::InputEncoding = New-Object Text.UTF8Encoding $false
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 try { Add-Type -Name D -Namespace HR -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);'; [void][HR.D]::SetThreadDpiAwarenessContext([IntPtr](-4)) } catch {}
-$A = [Windows.Automation.AutomationElement]; $V = [Windows.Automation.ValuePattern]; $T = [Windows.Automation.TogglePattern]
+$A = [Windows.Automation.AutomationElement]; $ValueP = [Windows.Automation.ValuePattern]; $ToggleP = [Windows.Automation.TogglePattern]
 $c = New-Object Windows.Automation.CacheRequest; $c.AutomationElementMode = 'None'; $c.TreeFilter = [Windows.Automation.Automation]::ControlViewCondition
-foreach ($p in $A::NameProperty, $A::ControlTypeProperty, $A::BoundingRectangleProperty, $A::IsEnabledProperty, $A::IsPasswordProperty, $A::HasKeyboardFocusProperty, $V::ValueProperty, $T::ToggleStateProperty) { $c.Add($p) }
+foreach ($p in $A::NameProperty, $A::ControlTypeProperty, $A::BoundingRectangleProperty, $A::IsEnabledProperty, $A::IsPasswordProperty, $A::HasKeyboardFocusProperty, $ValueP::ValueProperty, $ToggleP::ToggleStateProperty) { $c.Add($p) }
 $on = New-Object Windows.Automation.PropertyCondition $A::IsOffscreenProperty, $false
 function Row($e) { $r = $e.Cached.BoundingRectangle; if ($r.IsEmpty -or $r.Width -lt 3 -or $r.Height -lt 3) { return $null }
   $t = $e.Cached.ControlType.ProgrammaticName -replace '^ControlType\.', ''; $n = [string]$e.Cached.Name; if ($n.Length -gt 160) { $n = $n.Substring(0, 160) }; $v = ''
-  if (-not $e.Cached.IsPassword) { $x = $e.GetCachedPropertyValue($V::ValueProperty, $true); if ($x -is [string]) { $v = $x; if ($v.Length -gt 160) { $v = $v.Substring(0, 160) } } }; $g = $e.GetCachedPropertyValue($T::ToggleStateProperty, $true); if ($g -is [Windows.Automation.ToggleState]) { $v = [string]$g }
+  if (-not $e.Cached.IsPassword) { $x = $e.GetCachedPropertyValue($ValueP::ValueProperty, $true); if ($x -is [string]) { $v = $x; if ($v.Length -gt 160) { $v = $v.Substring(0, 160) } } }; $g = $e.GetCachedPropertyValue($ToggleP::ToggleStateProperty, $true); if ($g -is [Windows.Automation.ToggleState]) { $v = [string]$g }
   return ,@($t, $n, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height, [int]$e.Cached.IsEnabled, $v, [int]$e.Cached.HasKeyboardFocus) }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $o = @{ id = 0 }

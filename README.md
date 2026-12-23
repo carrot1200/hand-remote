@@ -2,8 +2,9 @@
 
 Control videos with your hand, using a camera. No touching, no remote.
 
-There are two versions:
+There are three versions:
 
+- **[Desktop app](desktop/README.md)** (Windows): an assistant you talk to, that also controls the whole laptop by hand, runs a free AI on your own computer, and keeps learning. [Download](https://github.com/carrot1200/hand-remote/releases/download/desktop-v0.1.0/HandRemoteDesktop-Setup.exe)
 - **Chrome extension** (`chrome-extension/` folder): works on any website in Chrome on a computer, including Netflix, Prime Video, Disney+ and YouTube.
 - **Web page**: [carrot1200.github.io/hand-remote](https://carrot1200.github.io/hand-remote). Open it on your phone, paste a YouTube link or open a video file, and control it by hand. It can only control videos inside the page itself.
 
@@ -26,6 +27,8 @@ The Hand Remote button shows your camera with the hand it sees, and how many fra
 
 ### Mouse for the whole computer (Windows, optional)
 
+If the [desktop app](desktop/README.md) is running, you don't need this: the extension leaves the mouse to it.
+
 Pointing moves a pointer inside web pages. To move the **real mouse** everywhere (Chrome's tabs and buttons, Chrome's own pages, other apps), set up the small helper once:
 
 1. Open the `chrome-extension` folder you loaded, then `windows-mouse`.
@@ -45,7 +48,8 @@ Then pointing moves the real mouse, a pinch is a real click, and holding the pin
 |---|---|
 | ✋ Open hand (hold) | Play / pause |
 | ✌️ Peace sign, fingers spread in a V (hold) | Presses the site's **Skip Intro**, **Skip Recap** or "Previously on" **Skip** button (and YouTube's Skip Ad) |
-| ☝️ Point and move your hand | Moves a pointer on the page. **Pinch** thumb and index finger together to click (for example on Next Episode) |
+| ☝️ Point and move your hand | Moves a pointer on the page. It **stays where you leave it**, so you can lower your hand and pinch whenever you like |
+| 🤏 Pinch thumb and index finger | Clicks where the pointer is. Pinch twice to double-click, hold to drag or scroll |
 | ✊ Fist (hold) | Mute / unmute |
 | 👍 Thumb up (hold) | Volume up (keeps going while you hold) |
 | 👎 Thumb down (hold) | Volume down |
