@@ -1,8 +1,7 @@
 // Hidden page: reads the camera, finds your hand, turns it into moves.
 import { FilesetResolver, GestureRecognizer } from './lib/vision_bundle.mjs';
 import { GESTURES, label, REPEAT } from './shared.js';
-import { makeDetector } from './detector.js';
-import { pose, makePointer } from './poses.js';
+import { makeHands } from './hands.js';
 
 const G = Object.fromEntries(GESTURES.map(g => [g.id, g]));
 const send = m => chrome.runtime.sendMessage(m).catch(() => {});
@@ -43,24 +42,11 @@ function fireG(id) {
   send({ type: 'act', act: a, e: g.e, step: S.step });
 }
 
-// ---- Turning hand positions into moves ----
-const det = makeDetector({ settings: () => S, fire: fireG, hold, repeat: REPEAT });
-
-// ---- The mouse pointer: point to move it, pinch to click. Flicks and signs rest meanwhile. ----
-const ptr = makePointer();
-let ptrAt = 0, ptrSent = 0, pend = { dx: 0, dy: 0 };
-function pointerFrame(t, ps) {
-  ptrAt = t;
-  const r = ptr.move(t, ps);
-  pend.dx += r.dx; pend.dy += r.dy;
-  if (r.click || r.release || t - ptrSent >= 30) {
-    ptrSent = t;
-    send({ type: 'pointer', on: true, x: r.x, y: r.y, dx: pend.dx, dy: pend.dy, click: r.click, release: r.release, down: r.pinched });
-    pend = { dx: 0, dy: 0 };
-  }
+// ---- Turning hand positions into moves: signs, flicks, and the pointer (point to move it, pinch to click) ----
+const hands = makeHands({ settings: () => S, fire: fireG, hold, repeat: REPEAT, pointer(r) {
+  send({ type: 'pointer', on: true, x: r.x, y: r.y, dx: r.dx, dy: r.dy, click: r.click, release: r.release, down: r.pinched, rest: r.rest });
   status(r.pinched ? '☝️ Pinched' : '☝️ Pointer: move your hand, pinch to click', 0, true);
-}
-function pointerOff() { const { down, back } = ptr.stop(); send({ type: 'pointer', on: false, release: down, dx: pend.dx + back.dx, dy: pend.dy + back.dy }); pend = { dx: 0, dy: 0 }; det.reset(); }
+} });
 
 // ---- Camera ----
 let noGpu = false, errs = 0;
@@ -92,16 +78,11 @@ function process(img, t) {
   }
   const lm = r.landmarks?.[0];
   if (wantLm > Date.now()) send({ type: 'lm', lm: lm || null });
-  if (!lm) { if (ptr.on && t - ptrAt > 300) pointerOff(); return det.lost(t); }
-  handAt = t;
+  if (lm) handAt = t;
   // Measure in picture heights, so moves are the same size across and up and down.
   const ar = (img.displayWidth || img.videoWidth || 4) / (img.displayHeight || img.videoHeight || 3);
-  const g = r.gestures?.[0]?.[0], ps = pose(lm, ar, g && [g.categoryName, g.score], r.handednesses?.[0]?.[0]?.categoryName), name = ps.name || 'None';
-  // Pointing (or pinching while pointing) drives the pointer; a short wobble doesn't end it.
-  if (!S.locked && (S.map[name] === 'pointer' || ptr.on && ps.pinch < .45 && ps.threeFolded)) return pointerFrame(t, ps);
-  if (ptr.on) { if (t - ptrAt < 300) return; pointerOff(); }
-  let px = 0, py = 0; for (const i of [0, 5, 9, 13, 17]) { px += lm[i].x; py += lm[i].y; }
-  det.step(t, name, { x: (1 - px / 5) * ar, y: py / 5, s: ps.size }); // mirrored, so your right is the screen's right
+  const g = r.gestures?.[0]?.[0];
+  hands.frame(t, lm, ar, g && [g.categoryName, g.score], r.handednesses?.[0]?.[0]?.categoryName);
 }
 let runId = 0, retry = null, backoff = 2000, modelP = null;
 const model = () => (modelP ||= loadModel().catch(e => { modelP = null; throw e; }));
@@ -126,7 +107,7 @@ async function loop(track, my) {
 function scheduleRetry() { clearTimeout(retry); retry = setTimeout(startCam, backoff); backoff = Math.min(backoff * 2, 30000); }
 // The webcam was unplugged, the iPhone app restarted, or the computer woke from sleep.
 function camLost() {
-  running = false; runId++; stream?.getTracks().forEach(t => t.stop()); stream = null; sink.srcObject = null;
+  hands.stop(); running = false; runId++; stream?.getTracks().forEach(t => t.stop()); stream = null; sink.srcObject = null;
   const text = 'The camera stopped. Trying again…';
   status(text); send({ type: 'toast', e: '', text }); scheduleRetry();
 }
@@ -156,7 +137,7 @@ async function startCam() {
     if (name !== 'NotAllowedError') scheduleRetry();
   }
 }
-function stopCam() { running = false; runId++; clearTimeout(retry); stream?.getTracks().forEach(t => t.stop()); stream = null; sink.srcObject = null; }
+function stopCam() { hands.stop(); running = false; runId++; clearTimeout(retry); stream?.getTracks().forEach(t => t.stop()); stream = null; sink.srcObject = null; }
 
 // A playing copy of the camera picture: some cameras only keep sending frames while something shows them.
 const sink = document.createElement('video'); sink.muted = true; sink.playsInline = true; document.body.append(sink);

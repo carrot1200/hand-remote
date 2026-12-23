@@ -114,8 +114,10 @@ export function makeDetector({ settings, fire, hold, repeat }) {
     }
     if (t - D.lostAt >= GRACE) reset();
   }
-  // Forget the hand (it left, or the camera stopped).
-  function reset() {
+  // Forget the hand (it left, or the camera stopped). pointed: when it last moved the pointer, because a pointing or
+  // pinching hand also turns into a fist when you relax it.
+  function reset(pointed) {
+    if (pointed) D.other = pointed;
     Object.assign(D, { names: [], stable: 'None', cur: null, hist: [], pend: null, still: null, restAt: null, sp: null, size: 0, v: 0, block: null, last: null, seen: null, lostAt: null });
     hold(null);
   }

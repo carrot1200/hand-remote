@@ -13,6 +13,7 @@
   chrome.storage.onChanged.addListener(c => {
     for (const k in c) S[k] = c[k].newValue;
     if (!S.bubble || !S.enabled) showBubble(false);
+    if (!S.enabled) { cur?.classList.remove('on'); press = null; }
   });
 
   // ---- On-screen bubble and messages (in a shadow root so sites can't restyle them) ----
@@ -32,8 +33,8 @@
         .bar{height:6px;border-radius:3px;background:#3b2f45;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#ff6a4d}
         .t{position:fixed;left:50%;top:18%;transform:translate(-50%,-6px);background:#17121ce8;color:#f6f1f8;border:1px solid #3b2f45;border-radius:16px;padding:14px 22px;font-size:24px;font-weight:700;opacity:0;transition:opacity .2s,transform .2s;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
         .t.on{opacity:1;transform:translate(-50%,0)}
-        .c{position:fixed;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:3px solid #ff6a4d;background:#ff6a4d40;box-shadow:0 0 0 2px #17121cb0;opacity:0;transition:opacity .15s,width .1s,height .1s,margin .1s}
-        .c.on{opacity:1}.c.down{width:18px;height:18px;margin:-9px 0 0 -9px;background:#ff6a4d}
+        .c{position:fixed;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:3px solid #ff6a4d;background:#ff6a4d40;box-shadow:0 0 0 2px #17121cb0;opacity:0;transition:transform .035s linear,opacity .25s,width .1s,height .1s,margin .1s}
+        .c.on{opacity:1}.c.on.rest{opacity:.6}.c.on.away{opacity:0}.c.hit{background:#ff6a4d99;box-shadow:0 0 0 2px #17121cb0,0 0 14px 4px #ff6a4d80}.c.down{width:18px;height:18px;margin:-9px 0 0 -9px;background:#ff6a4d}
         @media(prefers-reduced-motion:reduce){.b,.t{transition:none}}
 `;
       const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids); return n; };
@@ -66,28 +67,76 @@
     for (let i = 0; el?.shadowRoot && i < 20; i++) { const e = el.shadowRoot.elementFromPoint(x, y); if (!e || e === el) break; el = e; }
     return el;
   }
-  const mouse = (el, type, x, y, Ev = MouseEvent) => el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, composed: true, view: window,
-    clientX: x, clientY: y, button: 0, buttons: /down/.test(type) ? 1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
-  let hover = null, movedAt = 0;
+  const mouse = (el, type, x, y, Ev = MouseEvent, held = 0) => el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, composed: true, view: window,
+    clientX: x, clientY: y, button: 0, buttons: held || /down/.test(type) ? 1 : 0, detail: type === 'dblclick' ? 2 : /click|down|up/.test(type) ? 1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+  let hover = null, movedAt = 0, press = null;
+  const CLICKS = 'a[href],button,input,select,textarea,summary,label,video,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],[tabindex]:not([tabindex="-1"]),[onclick]';
+  const clickable = el => { for (let e = el; e; e = e.parentElement || e.getRootNode()?.host) if (e.matches?.(CLICKS)) return e; return null; };
+  // What a press here should hit. A hand isn't as exact as a mouse, so a button right next to the pointer counts too.
+  function aim(x, y) {
+    const el = under(x, y);
+    if (el && !clickable(el)) for (const r of [10, 18]) for (let a = 0; a < 8; a++) {
+      const px = x + r * Math.cos(a * .785), py = y + r * Math.sin(a * .785), e = under(px, py), c = e && clickable(e);
+      if (c && c.localName !== 'video' && c.getBoundingClientRect().width < 400) return { el: e, x: px, y: py };
+    }
+    return el && { el, x, y };
+  }
+  function scroller(el) {
+    for (let e = el; e; e = e.parentElement || e.getRootNode()?.host) if (e.scrollHeight > e.clientHeight + 8 && /auto|scroll|overlay/.test(getComputedStyle(e).overflowY)) return e;
+    return document.scrollingElement;
+  }
+  // The pointer stays where you leave it (a little fainter) for as long as hand control is on, so you can just pinch.
   function pointer(m) {
     if (!m.on || !S.enabled) { cur?.classList.remove('on'); return; }
     ui();
-    const x = m.x * innerWidth, y = m.y * innerHeight;
-    cur.style.transform = `translate(${x}px,${y}px)`; cur.classList.add('on'); cur.classList.toggle('down', !!m.down);
-    clearTimeout(ct); ct = setTimeout(() => cur.classList.remove('on'), 1500);
-    const el = under(x, y), now = performance.now();
-    if (!el) return;
+    const x = m.x * innerWidth, y = m.y * innerHeight, now = performance.now();
+    cur.style.transform = `translate(${x}px,${y}px)`; cur.classList.add('on'); cur.classList.toggle('down', !!m.down); cur.classList.remove('rest', 'away');
+    clearTimeout(ct); ct = setTimeout(() => cur.classList.add('rest', ...(document.fullscreenElement ? ['away'] : [])), m.rest ? 0 : 2500);
+    if (m.rest && !m.release) return;
+    const t = press || aim(x, y);
+    if (!t) return;
+    cur.classList.toggle('hit', !press && !!clickable(t.el));
+    if (press) {
+      // Pinched and moving: drag what's under it, or scroll the page like on a phone if it can't be dragged.
+      const px = press.x + x - press.sx, py = press.y + y - press.sy;
+      if (Math.hypot(x - press.sx, y - press.sy) > 10) press.moved = true;
+      if (press.moved && (m.dx || m.dy)) {
+        if (press.free) press.box.scrollBy({ top: press.ly - y, behavior: 'instant' });
+        else { const o = under(px, py) || press.el; mouse(o, 'pointermove', px, py, PointerEvent, 1); mouse(o, 'mousemove', px, py, MouseEvent, 1); slide(press.el, px); }
+      }
+      press.ly = y;
+      if (m.release || !m.down) {
+        const o = press.moved ? under(px, py) || press.el : press.el, p = press; press = null;
+        mouse(o, 'pointerup', px, py, PointerEvent); mouse(o, 'mouseup', px, py);
+        if (!p.moved) {
+          mouse(o, 'click', px, py);
+          if (now - lastClick.t < 600 && lastClick.el === o) { mouse(o, 'dblclick', px, py); lastClick.t = 0; } else lastClick = { t: now, el: o };
+        }
+      }
+      return;
+    }
     // Moving over things, so menus open and video players show their controls.
+    const el = t.el;
     if (el !== hover) {
       if (hover) { mouse(hover, 'pointerout', x, y, PointerEvent); mouse(hover, 'mouseout', x, y); }
-      mouse(el, 'pointerover', x, y, PointerEvent); mouse(el, 'mouseover', x, y); hover = el;
+      mouse(el, 'pointerover', t.x, t.y, PointerEvent); mouse(el, 'mouseover', t.x, t.y); hover = el;
     }
-    if (now - movedAt > 60 || m.click) { movedAt = now; mouse(el, 'pointermove', x, y, PointerEvent); mouse(el, 'mousemove', x, y); }
+    if (now - movedAt > 60 || m.click) { movedAt = now; mouse(el, 'pointermove', t.x, t.y, PointerEvent); mouse(el, 'mousemove', t.x, t.y); }
     if (m.click) {
-      mouse(el, 'pointerdown', x, y, PointerEvent); mouse(el, 'mousedown', x, y);
-      el.closest?.('a,button,input,select,textarea,[tabindex],[contenteditable]')?.focus?.({ preventScroll: true });
-      mouse(el, 'pointerup', x, y, PointerEvent); mouse(el, 'mouseup', x, y); mouse(el, 'click', x, y);
+      const a = mouse(el, 'pointerdown', t.x, t.y, PointerEvent), b = mouse(el, 'mousedown', t.x, t.y), c = clickable(el);
+      c?.focus?.({ preventScroll: true });
+      // Nothing took hold of the press and it isn't a control: moving scrolls.
+      press = { el, x: t.x, y: t.y, sx: x, sy: y, ly: y, moved: false, box: scroller(el), free: a && b && !(c && /^(input|video|select|textarea)$/.test(c.localName)) && !el.closest?.('[role=slider],[draggable=true]') };
+      slide(el, t.x);
     }
+  }
+  let lastClick = { t: 0, el: null };
+  // Made-up mouse events don't move a plain slider, so set it.
+  function slide(el, x) {
+    if (!el.matches?.('input[type=range]')) return;
+    const r = el.getBoundingClientRect(), lo = +(el.min || 0), hi = +(el.max || 100);
+    el.value = lo + (hi - lo) * Math.min(1, Math.max(0, (x - r.left) / r.width));
+    for (const n of ['input', 'change']) el.dispatchEvent(new Event(n, { bubbles: true }));
   }
 
   // ---- Finding the video and the site's buttons (also inside shadow roots) ----

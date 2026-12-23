@@ -46,7 +46,7 @@ function Send-Message($o) {
   $stdout.Write([BitConverter]::GetBytes([int]$b.Length), 0, 4); $stdout.Write($b, 0, $b.Length); $stdout.Flush()
 }
 
-Send-Message @{ ok = $true; w = $w; h = $h }
+Send-Message @{ ok = $true; w = $w; h = $h; abs = $true }
 $down = $false; $fx = 0.0; $fy = 0.0
 try {
   while ($true) {
@@ -54,6 +54,8 @@ try {
     $len = [BitConverter]::ToInt32($head, 0); if ($len -le 0 -or $len -gt 65536) { break }
     $body = Read-Bytes $len; if ($null -eq $body) { break }
     $m = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($body))
+    # Go to a place on the screen (0 to 1), so a pinch clicks exactly where you left the pointer.
+    if ($null -ne $m.x -and $null -ne $m.y) { [void][HRMouse]::SetCursorPos([int]([double]$m.x * ($w - 1)), [int]([double]$m.y * ($h - 1))) }
     # Move by how much the hand moved (parts of the screen), keeping leftover fractions of a pixel.
     if ($m.dx -or $m.dy) {
       $fx += [double]$m.dx * $w; $fy += [double]$m.dy * $h

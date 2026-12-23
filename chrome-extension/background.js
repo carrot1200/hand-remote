@@ -64,14 +64,14 @@ async function toTabs(msg) {
   if (!r?.done) send(t, { ...msg, sub: true }, {});
 }
 // ---- The real mouse, through the Windows helper (windows-mouse/install.bat), once it's set up ----
-let nat = null, natOk = false, natErr = '', natTried = 0, natDown = false, pageCursor = false;
+let nat = null, natOk = false, natErr = '', natTried = 0, natDown = false, natAbs = false, pageCursor = false;
 function connectNative() {
   natTried = Date.now();
   if (nat) return;
   try {
     const port = nat = chrome.runtime.connectNative('com.handremote.mouse');
     natOk = false;
-    port.onMessage.addListener(m => { if (m.ok) { natOk = true; natErr = ''; } });
+    port.onMessage.addListener(m => { if (m.ok) { natOk = true; natAbs = !!m.abs; natErr = ''; } });
     port.onDisconnect.addListener(() => {
       natErr = chrome.runtime.lastError?.message || 'The helper stopped';
       if (nat === port) { nat = null; natOk = false; natDown = false; }
@@ -80,14 +80,19 @@ function connectNative() {
 }
 function disconnectNative() {
   if (nat) try { if (natDown) nat.postMessage({ b: 'up' }); nat.disconnect(); } catch {}
-  nat = null; natOk = false; natDown = false;
+  nat = null; natOk = false; natDown = false; spot = null;
 }
 // Pointer moves go to the real mouse if the helper is there, otherwise to the pointer drawn on the page.
+// The page's pointer stays where you left it, also when you change tabs or open another page.
+let spot = null;
+const showSpot = () => { if (spot && !natOk) toTabs({ type: 'pointer', on: true, rest: true, ...spot }); };
+chrome.tabs.onActivated.addListener(showSpot);
+chrome.tabs.onUpdated.addListener((id, c, t) => { if (c.status === 'complete' && t.active) showSpot(); });
 function pointer(m) {
   if (!nat && Date.now() - natTried > 15000) connectNative(); // set up while Hand Remote was on
-  if (!natOk) { pageCursor = m.on; return toTabs(m); }
+  if (!natOk) { pageCursor = m.on; spot = m.on ? { x: m.x, y: m.y } : null; return toTabs(m); }
   const o = {};
-  if (m.dx || m.dy) { o.dx = m.dx; o.dy = m.dy; }
+  if (natAbs) { if (m.dx || m.dy || m.click) { o.x = m.x; o.y = m.y; } } else if (m.dx || m.dy) { o.dx = m.dx; o.dy = m.dy; }
   if (m.click) { o.b = 'down'; natDown = true; }
   if (m.release || (!m.on && natDown)) { o.b = 'up'; natDown = false; }
   if (Object.keys(o).length) try { nat.postMessage(o); } catch {}

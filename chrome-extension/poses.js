@@ -3,7 +3,8 @@
 
 // lm: the 21 landmarks; ar: picture width / height; g: the built-in recogniser's guess [name, score];
 // hand: 'Left' or 'Right' if known. Returns the sign's name ('' if none), how far apart thumb and index tips
-// are for a pinch (in hand sizes; a fist doesn't count), the index tip (mirrored, in picture heights) and the hand's size.
+// are (touch; pinch is the same but 9 for a fist, which doesn't count), how far out the index finger is, the index tip and
+// the middle of the palm (mirrored, in picture heights) and the hand's size.
 export function pose(lm, ar, g = null, hand = '') {
   const pts = lm.map(q => ({ x: (1 - q.x) * ar, y: q.y })); // mirrored, so your right is the screen's right
   const d = (a, b) => Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
@@ -14,8 +15,9 @@ export function pose(lm, ar, g = null, hand = '') {
   const [index, middle, ring, pinky] = reach.map(r => r > 1.17 ? 1 : r < 1.05 ? -1 : 0);
   const threeFolded = middle < 0 && ring < 0 && pinky < 0, fist = index < 0 && threeFolded;
   const touch = d(4, 8) / size;
-  // In a fist the thumb touches the index finger too, but that finger is folded right down.
-  const pinch = d(0, 8) > .85 * d(0, 6) ? touch : 9;
+  // In a fist the thumb touches the index finger too, but there that fingertip is by its knuckle (under .28 on photos,
+  // over .43 for pinches) or folded back towards the wrist (reach under .81, over .86 for pinches).
+  const pinch = d(5, 8) > .35 * size && reach[0] > .83 ? touch : 9;
   // Which way a line points: 'Up', 'Down', 'Left', 'Right', or '' when it's too close to a diagonal.
   const way = (x, y) => Math.abs(x) > 1.2 * Math.abs(y) ? (x > 0 ? 'Right' : 'Left') : Math.abs(y) > 1.2 * Math.abs(x) ? (y > 0 ? 'Down' : 'Up') : '';
   // The thumb sticks out when its tip is away from every other finger (on photos: under .28 for fists, over .4 for thumbs).
@@ -35,7 +37,9 @@ export function pose(lm, ar, g = null, hand = '') {
   else if (index > 0 && middle > 0 && ring > 0 && pinky > 0 && upright && d(4, 13) > .5 * size && palmFacing()) name = 'Open_Palm';
   // Otherwise trust the built-in recogniser when it's sure and the fingers don't say it's wrong.
   if (!name && g && g[1] >= .65 && fits(g[0])) name = g[0];
-  return { name, pinch, threeFolded, tip: pts[8], size };
+  const palm = { x: 0, y: 0 }; for (const i of [0, 5, 9, 13, 17]) { palm.x += pts[i].x / 5; palm.y += pts[i].y / 5; }
+  const shape = [d(5, 8) / size, (d(9, 12) + d(13, 16) + d(17, 20)) / size / 3]; // how open the index and the other fingers are
+  return { name, touch, pinch, shape, reach: reach[0], tip: pts[8], palm, size };
 
   // The palm, not the back of the hand, faces the camera (the thumb's side tells which).
   function palmFacing() {
@@ -57,58 +61,107 @@ export function pose(lm, ar, g = null, hand = '') {
 }
 
 // The pointer moves like a mouse: by how much your fingertip moves. Slow moves are fine-grained, quick ones go far.
-// Pinching thumb and index together presses; the pointer holds still at first, then a held pinch drags.
+// It stays where you leave it, even with your hand down. Pinching thumb and index together presses there, whether you're
+// still pointing or not; keep the pinch closed and move to drag.
 export function makePointer() {
-  let on = false, x = .5, y = .5, nx = 0, ny = 0, f = null, ref = null, pinched = false, pinchAt = 0, pinchN = 0, trail = [];
   const clamp = v => Math.min(1, Math.max(0, v));
+  let x = .5, y = .5, placed = false; // where the pointer is, 0 to 1 across the page or the screen
+  let mode = '', f = null, ref = null, trail = [], settled = null, stillAt = 0;
+  let pinched = false, closed = 0, closedAt = 0, pressAt = -1e9, freeAt = 0, usedAt = -1e9, pointAt = -1e9, press = null;
   // Smooths the fingertip: steady when still, quick when moving.
   function smooth(t, p) {
-    if (!f) return (f = { t, x: p.x, y: p.y, dx: 0, dy: 0 });
+    if (!f || t - f.t > 250) { ref = null; return (f = { t, x: p.x, y: p.y, dx: 0, dy: 0 }); }
     const dt = Math.max(1, t - f.t) / 1000, a = c => 1 - Math.exp(-2 * Math.PI * c * dt);
     const dx = (p.x - f.x) / dt, dy = (p.y - f.y) / dt, ad = a(4);
     f.dx += ad * (dx - f.dx); f.dy += ad * (dy - f.dy);
-    const k = a(1.2 + 12 * Math.hypot(f.dx, f.dy));
+    const k = a(1.1 + 12 * Math.hypot(f.dx, f.dy));
     return Object.assign(f, { t, x: f.x + k * (p.x - f.x), y: f.y + k * (p.y - f.y) });
   }
+  function go(q, o) { o.dx += q.x - x; o.dy += q.y - y; x = q.x; y = q.y; }
+  // The last frame before a finger started to close or fold: that's where you were aiming.
+  function before(key, max) {
+    const now = trail[trail.length - 1].t, L = trail.filter(q => now - q.t <= 600), v = q => Math.min(max, q[key]);
+    const peak = Math.max(...L.map(v));
+    let i = L.length - 1; while (i > 0 && v(L[i]) < .87 * peak) i--;
+    return i < L.length - 1 ? L[Math.max(0, i - 1)] : null;
+  }
+  // Pointing has stopped: leave the pointer where you were aiming, not where the hand went while folding or dropping.
+  function rest(t, o, lost) {
+    mode = ''; ref = null;
+    const q = settled && t - settled.t < (lost ? 1600 : 900) && settled.moved ? settled : lost ? null : before('reach', 9);
+    if (q) go(q, o);
+    trail = []; settled = null;
+    return o;
+  }
+  const out = (o, more) => ({ x, y, click: false, release: false, pinched, rest: !mode && !pinched, ...o, ...more });
   return {
-    get on() { return on; },
-    // One frame of pointing. x, y: where the pointer is on the page (0 to 1). dx, dy: how far it moved,
-    // in parts of the screen, for the real mouse. click / release: the pinch closed / opened.
-    move(t, ps) {
-      if (!on) { on = true; f = null; ref = null; pinched = false; pinchN = 0; trail = []; }
-      const p = smooth(t, ps.tip), speed = Math.hypot(f.dx, f.dy) / ps.size; // hand sizes a second
-      // Pinch with a little give, so a wobble doesn't click twice.
-      const isPinch = pinched ? ps.pinch < .45 : ps.pinch < .28;
-      pinchN = isPinch ? pinchN + 1 : 0;
-      let click = false, release = false, dx = 0, dy = 0;
-      if (!pinched && pinchN >= 2) {
-        pinched = true; click = true; pinchAt = t; ref = null;
-        // Press where the pointer was just before the fingers closed (closing them moves the fingertip).
-        const b = trail.find(q => t - q.t <= 160);
-        if (b) { dx = b.nx - nx; dy = b.ny - ny; nx = b.nx; ny = b.ny; x = b.x; y = b.y; }
-      } else if (pinched && !isPinch) { pinched = false; release = true; ref = null; }
-      if (!pinched || t - pinchAt > 300) {
-        if (ref) {
-          const g = Math.min(1.6, .45 + .3 * speed);
-          const mx = (p.x - ref.x) / (3 * ps.size) * g, my = (p.y - ref.y) / (1.8 * ps.size) * g;
-          dx += mx; dy += my; nx += mx; ny += my;
-          if (!pinched) { x = clamp(x + mx); y = clamp(y + my); } // the in-page pointer doesn't drag
+    get placed() { return placed; }, get x() { return x; }, get y() { return y; },
+    get pinched() { return pinched; }, get usedAt() { return usedAt; }, get pressAt() { return pressAt; },
+    // One frame with a hand in it. pointing: the hand shows the sign that moves the pointer. Returns null when the pointer
+    // has nothing to do, otherwise where it is, how far it moved (dx, dy) and
+    // click / release: the pinch closed / opened. rest: the pointer was just left where it is.
+    step(t, ps, pointing) {
+      const o = { dx: 0, dy: 0 }, p = smooth(t, ps.tip), speed = Math.hypot(f.dx, f.dy) / ps.size; // hand sizes a second
+      const last = trail[trail.length - 1];
+      if (last && t - last.t > 400) trail = [];
+      trail.push({ t, x, y, touch: ps.touch, shape: ps.shape, reach: ps.reach, px: ps.palm.x, py: ps.palm.y });
+      while (t - trail[0].t > 700) trail.shift();
+
+      // ---- Pinching ----
+      if (pinched) {
+        usedAt = t;
+        if (ps.pinch >= .45) { pinched = false; closed = 0; freeAt = t + 200; ref = null; return out(o, { release: true }); }
+        // The pointer holds still at first, so a click lands where you aimed. After that a held pinch drags.
+        if (t - pressAt > 300) { if (ref) shift(o, p, ps, speed); ref = { x: p.x, y: p.y }; }
+        return out(o);
+      }
+      if (ps.pinch < .28) { if (!closed++) closedAt = t; } else closed = 0;
+      if (closed >= 2) {
+        const fresh = mode === 'point' || t - pointAt < 800;
+        // With the hand resting, only a real pinch counts: fingers apart, then closed, with the hand and the other fingers
+        // held still (closing your hand into a fist brings thumb and finger together for a moment too).
+        const open = trail.find(q => q.touch > .5), here = trail[trail.length - 1], prev = trail.findLast(q => t - q.t >= 60) || trail[0];
+        const calm = here.shape.every((v, i) => Math.abs(v - prev.shape[i]) < .12);
+        const real = placed && open && ps.name !== 'OK_Sign' && t - closedAt >= 60 && calm && Math.hypot(here.px - open.px, here.py - open.py) < .6 * ps.size;
+        if (fresh || real) {
+          if (mode === 'point') { const q = before('touch', .8); if (q) go(q, o); }
+          // The second pinch of a double click lands exactly on the first.
+          if (press && t - pressAt < 700 && Math.abs(x - press.x) < .03 && Math.abs(y - press.y) < .03) go(press, o);
+          press = { x, y }; pinched = true; placed = true; pressAt = usedAt = t; ref = null; settled = null;
+          return out(o, { click: true });
         }
-        ref = { x: p.x, y: p.y };
       }
-      trail.push({ t, x, y, nx, ny }); while (trail.length && t - trail[0].t > 400) trail.shift();
-      return { x, y, dx, dy, click, release, pinched };
-    },
-    // Stop pointing. down: the pinch was still closed (let the button go). back: undoes the last moment's
-    // movement, which is the finger folding away rather than you aiming.
-    stop() {
-      const down = on && pinched, back = { dx: 0, dy: 0 };
-      if (on && !pinched && trail.length) {
-        const end = trail[trail.length - 1].t, b = trail.find(q => end - q.t <= 200);
-        back.dx = b.nx - nx; back.dy = b.ny - ny; nx = b.nx; ny = b.ny; x = b.x; y = b.y;
+
+      // ---- Pointing ----
+      if (!pointing) {
+        // A short wobble doesn't end it, but the pointer waits meanwhile.
+        if (mode === 'point') { ref = null; if (t - pointAt > 120 && !closed) return out(rest(t, o, false)); return out(o); }
+        return null;
       }
-      on = false; pinched = false;
-      return { down, back };
+      if (mode !== 'point') { mode = 'point'; ref = null; settled = null; stillAt = t; }
+      pointAt = usedAt = t; placed = true;
+      if (ref && t > freeAt) shift(o, p, ps, speed);
+      ref = { x: p.x, y: p.y };
+      // Remember where the pointer last came to a stop. moved: it has left there since.
+      if (speed > .7) { stillAt = t; if (settled) settled.moved = true; } else if (t - stillAt >= 150) settled = { t, x, y, moved: false };
+      return out(o);
     },
+    // No hand in the picture. Returns what step returns.
+    lost(t) {
+      if (t - usedAt < 200 || !mode && !pinched) return null;
+      const o = { dx: 0, dy: 0 }, was = pinched;
+      if (was) { pinched = false; closed = 0; }
+      if (mode) rest(t, o, true);
+      return out(o, { release: was });
+    },
+    // Let go of everything (locked, switched off, camera gone).
+    stop() { const was = pinched; pinched = false; mode = ''; ref = f = settled = press = null; trail = []; closed = 0; return out({ dx: 0, dy: 0 }, { release: was, rest: true }); },
+    // Forget where the pointer was: a pinch does nothing until you point again.
+    clear() { placed = false; },
   };
+  function shift(o, p, ps, speed) {
+    // As thumb and finger get close the pointer slows down, so closing them doesn't push it off what you aimed at.
+    const calm = pinched ? 1 : clamp((ps.touch - .3) / .2), g = Math.min(1.8, .35 + .32 * speed) * calm;
+    go({ x: clamp(x + (p.x - ref.x) / (3 * ps.size) * g), y: clamp(y + (p.y - ref.y) / (1.8 * ps.size) * g) }, o);
+  }
 }
