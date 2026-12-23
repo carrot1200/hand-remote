@@ -1,2 +1,0 @@
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $f = New-Object Windows.Forms.Form; $f.Text = 'HR Settings'; $f.Size = '500,320'; $f.StartPosition = 'Manual'; $f.Location = '120,120'
-$c = New-Object Windows.Forms.CheckBox; $c.Text = 'Dark mode'; $c.Location = '20,20'; $t = New-Object Windows.Forms.TextBox; $t.AccessibleName = 'Your name'; $t.Location = '20,60'; $b = New-Object Windows.Forms.Button; $b.Text = 'Save'; $b.Location = '20,150'; $f.Controls.AddRange(@($c, $t, $b)); $f.TopMost = $true; [Windows.Forms.Application]::Run($f)

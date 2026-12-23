@@ -30,10 +30,13 @@ test('pictures: only the newest stays, and models without eyes get no picture to
 });
 test('free is the default, and Claude is only used when you pick it', async () => {
   const x = await setup(['Free here.'], { key: 'good' }); assert.equal(x.brain.chosen(), 'local:qwen3.5:9b'); assert.equal((await x.brain.run('hi')).say, 'Free here.'); x.S.model = 'claude-opus-5-6'; assert.equal(x.brain.chosen(), 'claude-opus-5-6'); assert.equal(x.brain.free(), false); x.S.model = 'local:gone:1b'; assert.equal(x.brain.chosen(), 'local:qwen3.5:9b'); x.srv.close(); await x.ol.refresh(); assert.equal(x.brain.ready(), false); assert.match((await x.brain.run('hi')).say, /free brain/);
-  assert.deepEqual([24, 12, 8, 6, 4, 2].map(v => pick(LIST, v).name), ['qwen3.5:27b', 'qwen3.5:9b', 'qwen3.5:9b', 'qwen3.5:4b', 'qwen3.5:4b', 'qwen3.5:2b']); assert.ok(goodList({ models: LIST })); assert.ok(!goodList({ models: [{ ...LIST[0], name: 'x; rm' }] }));
+  assert.deepEqual([24, 12, 8, 6, 4, 2].map(v => pick(LIST, v).name), ['qwen3.8:27b', 'qwen3.5:9b', 'qwen3.5:9b', 'qwen3.5:4b', 'qwen3.5:4b', 'qwen3.5:2b']); assert.ok(goodList({ models: LIST })); assert.ok(!goodList({ models: [{ ...LIST[0], name: 'x; rm' }] }));
 });
 test('downloads a model, and looks back after every task for free', async () => {
   const x = await setup([[['open', { what: 'Spotify' }]], 'Opened.', [['learn_lesson', { lesson: 'Be quick' }], ['open', { what: 'Notepad' }]], 'I learned to be quick.'], { models: [] }); assert.equal(x.brain.ready(), false); assert.equal(await x.ol.pull('qwen3.5:9b'), true); assert.equal(x.brain.ready(), true); await x.brain.run('open my music'); const got = await x.brain.improve(); assert.deepEqual(got.map(g => g.tool), ['learn_lesson']); assert.ok(!x.win.log.includes('launch id:Notepad')); assert.equal(x.memory.data.lessons.length, 1); x.srv.close();
+});
+test('gives the graphics memory back for games, but not in the middle of a job', async () => {
+  let x; x = await setup([() => { assert.equal(x.ol.cool(0), false); return 'Hi.'; }]); await x.brain.run('hi'); assert.equal(x.ol.cool(), false); assert.equal(x.ol.cool(0), true); assert.equal(x.ol.cool(0), false); await sleep(50); assert.deepEqual(x.srv.unloaded, ['qwen3.5:9b']); x.srv.close();
 });
 test('its own brain answers what it knows, stays quiet otherwise, and takes corrections', async () => {
   const own = makeOwn(tmp('own.json')), N = (t, a) => ({ ask: [`what is ${t}`, `explain ${t}`, `tell me about ${t}`, `what does ${t} mean`], answer: a, lasts: 'always' }); own.note(['gravity', 'jazz', 'photosynthesis', 'inflation', 'a black hole', 'sourdough'].map(t => N(t, `${t} is a thing worth knowing.`)), 'basics', 'x'); own.learn('put on my jams', [{ name: 'open', input: { what: 'Spotify' } }]); assert.equal(own.learn('sort out my taxes', [{ name: 'powershell', input: {} }]), false); await own.train();

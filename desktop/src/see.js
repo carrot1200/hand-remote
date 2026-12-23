@@ -5,6 +5,8 @@ const PS = String.raw`
 $ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; [Console]::InputEncoding = New-Object Text.UTF8Encoding $false
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 try { Add-Type -Name D -Namespace HR -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);'; [void][HR.D]::SetThreadDpiAwarenessContext([IntPtr](-4)) } catch {}
+# Older programs need Windows' translators. Called from PowerShell, the first try always fails and the second one works.
+Add-Type -AssemblyName UIAutomationClientsideProviders; foreach ($i in 1, 2) { try { [Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable) } catch {} }
 $A = [Windows.Automation.AutomationElement]; $ValueP = [Windows.Automation.ValuePattern]; $ToggleP = [Windows.Automation.TogglePattern]
 $c = New-Object Windows.Automation.CacheRequest; $c.AutomationElementMode = 'None'; $c.TreeFilter = [Windows.Automation.Automation]::ControlViewCondition
 foreach ($p in $A::NameProperty, $A::ControlTypeProperty, $A::BoundingRectangleProperty, $A::IsEnabledProperty, $A::IsPasswordProperty, $A::HasKeyboardFocusProperty, $ValueP::ValueProperty, $ToggleP::ToggleStateProperty) { $c.Add($p) }

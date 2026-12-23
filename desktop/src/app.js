@@ -130,7 +130,7 @@ const lesson = {
 let studiedAt = Date.now(); const AWAY = +process.env.HR_AWAY || 180, REST = +process.env.HR_REST || 300000;
 const filled = () => { try { const r = win.rect?.(win.active().h), s = win.size(); return !!r && r.w >= s.w && r.h >= s.h && !/^(Progman|WorkerW)$/.test(win.active().cls); } catch { return false; } };
 setInterval(async () => {
-  const away = process.env.HR_AWAY ? 1e6 : powerMonitor.getSystemIdleTime(); if (study.now) { if (!study.now.asked && away < 5) study.stop(); return; }
+  if (ollama.on && filled()) ollama.cool(); const away = process.env.HR_AWAY ? 1e6 : powerMonitor.getSystemIdleTime(); if (study.now) { if (!study.now.asked && away < 5) study.stop(); return; }
   if (!S().study || !S().ready || !brain.free() || !brain.ready() || thinking || asking || speakingNow || away < AWAY || powerMonitor.isOnBatteryPower() || Date.now() - studiedAt < REST || filled()) return;
   studiedAt = Date.now(); const r = await study.run('').catch(e => ({ error: e.message })); studiedAt = Date.now(); if (r.notes) show('improved', [`Studied ${r.topic}: ${r.notes} new thing${r.notes === 1 ? '' : 's'}`]); else if (r.error) console.error('study:', r.error);
 }, 3000);
