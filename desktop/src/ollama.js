@@ -4,18 +4,18 @@ const NAME = /^[\w.-]+(\/[\w.-]+){0,2}(:[\w.-]+)?$/;
 // Best first. vram: how much graphics memory it wants, in GB. A newer copy of this list is fetched from the project page now and then.
 export const pick = (list, vram) => list.find(m => m.vram <= vram) || list.at(-1);
 export const goodList = j => Array.isArray(j?.models) && j.models.length && j.models.every(m => NAME.test(m.name) && !/cloud/i.test(m.name) && m.gb > 0 && m.vram >= 0 && typeof m.label === 'string');
-export function makeOllama({ url = 'http://127.0.0.1:11434', list, vram = 0, changed = () => {} }) {
+export function makeOllama({ slow = 3000, url = 'http://127.0.0.1:11434', list, vram = 0, changed = () => {} }) {
   let on = false, models = [], child = null, pulling = null, api = list, hot = '', busy = 0, usedAt = 0;
   const post = async (p, body, signal) => { const r = await fetch(url + p, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal }); if (!r.ok) { const e = new Error((await r.text().catch(() => '')).slice(0, 300) || `Ollama answered ${r.status}`); e.status = r.status; throw e; } return r; };
   async function* lines(r) { let b = ''; const d = new TextDecoder(); for await (const c of r.body) { b += d.decode(c, { stream: true }); let i; while ((i = b.indexOf('\n')) >= 0) { const l = b.slice(0, i).trim(); b = b.slice(i + 1); if (l) { const o = JSON.parse(l); if (o.error) throw new Error(o.error); yield o; } } } if (b.trim()) yield JSON.parse(b); }
   const exe = () => [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama.exe'), process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Ollama', 'ollama.exe')].filter(Boolean).find(p => fs.existsSync(p));
   async function refresh() {
     try {
-      const L = (await (await fetch(url + '/api/tags', { signal: AbortSignal.timeout(3000) })).json()).models || [];
+      const L = (await (await fetch(url + '/api/tags', { signal: AbortSignal.timeout(slow) })).json()).models || [];
       // Not the ones that secretly run on someone else's computer: those aren't private, and not always free.
-      models = (await Promise.all(L.filter(m => !m.remote_host && !/cloud$/i.test(m.name)).map(async m => { const old = models.find(x => x.name === m.name && x.digest === m.digest); if (old) return old; try { const s = await (await post('/api/show', { model: m.name }, AbortSignal.timeout(5000))).json(), c = s.capabilities || [], n = Object.entries(s.model_info || {}).find(([k]) => k.endsWith('.context_length')); return { name: m.name, digest: m.digest, gb: +(m.size / 1e9).toFixed(1), tools: c.includes('tools'), vision: c.includes('vision'), thinking: c.includes('thinking'), chat: c.includes('completion'), family: s.details?.family || '', ctx: n?.[1] || 8192 }; } catch { return null; } }))).filter(m => m?.chat);
+      models = (await Promise.all(L.filter(m => !m.remote_host && !/cloud$/i.test(m.name)).map(async m => { const old = models.find(x => x.name === m.name && x.digest === m.digest); if (old) return old; try { const s = await (await post('/api/show', { model: m.name }, AbortSignal.timeout(slow + 2000))).json(), c = s.capabilities || [], n = Object.entries(s.model_info || {}).find(([k]) => k.endsWith('.context_length')); return { name: m.name, digest: m.digest, gb: +(m.size / 1e9).toFixed(1), tools: c.includes('tools'), vision: c.includes('vision'), thinking: c.includes('thinking'), chat: c.includes('completion'), family: s.details?.family || '', ctx: n?.[1] || 8192 }; } catch { return null; } }))).filter(m => m?.chat);
       on = true;
-    } catch { on = false; }
+    } catch (e) { if (!(on && (busy || e.name === 'TimeoutError'))) on = false; } // slow to answer because it's working hard isn't gone
     changed(); return on;
   }
   return {

@@ -18,13 +18,14 @@ const W = win.windows().find(w => w.title === 'HR Test Window');
 test.after(() => child.kill());
 test('finds windows and brings them to the front', async () => { assert.ok(W, JSON.stringify(win.windows())); assert.equal(win.findWindow('hr test').h, W.h); assert.ok(await win.focus(W.h)); assert.equal(win.active().title, 'HR Test Window'); });
 test('moves the mouse exactly', () => { for (const [x, y] of [[321, 234], [5, 700], [900, 40]]) { win.move(x, y); assert.deepEqual({ ...win.cursor() }, { x, y }); } });
+const till = async f => { for (let i = 0; i < 40 && !f(read()); i++) await sleep(100); return read(); };
 test('clicks, right-clicks and double-clicks', async () => {
-  clear(); await win.click({ x: ox + 100, y: oy + 70 }); await sleep(200); assert.deepEqual(read(), ['down Left', 'click Left', 'up Left']);
-  clear(); await win.click({ x: ox + 100, y: oy + 70, button: 'right' }); await sleep(200); assert.ok(read().includes('down Right'), read().join());
-  clear(); await win.click({ x: ox + 400, y: oy + 120, count: 2 }); await sleep(200); assert.ok(read().includes('dbl'), read().join());
+  clear(); await win.click({ x: ox + 100, y: oy + 70 }); assert.deepEqual(await till(L => L.length > 2), ['down Left', 'click Left', 'up Left']);
+  clear(); await win.click({ x: ox + 100, y: oy + 70, button: 'right' }); assert.ok((await till(L => L.includes('up Right'))).includes('down Right'), read().join());
+  clear(); await win.click({ x: ox + 400, y: oy + 120, count: 2 }); assert.ok((await till(L => L.includes('dbl') && L.filter(x => x.startsWith('pup')).length > 1)).includes('dbl'), read().join());
 });
-test('drags', async () => { await sleep(600); clear(); await win.drag(ox + 320, oy + 70, ox + 450, oy + 150); await sleep(200); const L = read(); assert.ok(L[0].startsWith('pdown 20,20'), L.join(' ')); assert.ok(L.at(-1).startsWith('pup 150,100'), L.join(' ')); });
-test('scrolls', async () => { win.move(ox + 450, oy + 300); await sleep(50); clear(); win.wheel(-3); await sleep(300); assert.ok(read().some(x => x === 'wheel -360'), read().join()); });
+test('drags', async () => { await sleep(600); clear(); await win.drag(ox + 320, oy + 70, ox + 450, oy + 150); const L = await till(L => L.at(-1)?.startsWith('pup')); assert.ok(L[0].startsWith('pdown 20,20'), L.join(' ')); assert.ok(L.at(-1).startsWith('pup 150,100'), L.join(' ')); });
+test('scrolls', async () => { win.move(ox + 450, oy + 300); await sleep(50); clear(); win.wheel(-3); assert.ok((await till(L => L.length)).some(x => x === 'wheel -360'), read().join()); });
 test('types, with accents, new lines and shortcuts', async () => {
   await win.click({ x: ox + 200, y: oy + 270 }); clear(); await win.type('Olá, Jarvis! 1+1=2 ✓\nline two'); await sleep(400); assert.equal(read().filter(x => x.startsWith('text')).at(-1), 'text Olá, Jarvis! 1+1=2 ✓|line two');
   clear(); await win.key('ctrl+Home'); await win.key('ctrl+shift+End'); await win.key('BackSpace'); await sleep(200); assert.equal(read().filter(x => x.startsWith('text')).at(-1), 'text ');
