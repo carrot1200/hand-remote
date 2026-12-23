@@ -75,7 +75,7 @@ function hear(text) {
   if (process.env.HR_TEST) console.log('HEARD', text);
   const now = Date.now();
   if (asking) { const y = yesNo(text.replace(new RegExp(`^(hey )?${S().name}[,.]? `, 'i'), '')); if (y != null) return answer(y); }
-  const r = ear.hear(text, now); if (!r) return show('heard', { text, ignored: true });
+  const r = ear.hear(text, now, { busy: thinking || speakingNow }); if (!r) return show('heard', { text, ignored: true });
   if (r.stop) { show('heard', { text }); return stopAll(); }
   if (r.wake) { hush(); chime('wake'); show('heard', { text }); return state(); }
   if (r.more) return show('heard', { text: r.soFar + ' …', partial: true });
@@ -86,7 +86,7 @@ setInterval(() => { const c = ear.flush(Date.now()); if (c) command(c); }, 500);
 // ---- Doing what you ask ----
 let improveTimer = null;
 async function command(text) {
-  clearTimeout(improveTimer); text = String(text).trim().slice(0, 4000); if (!text) return; hush(); follow = 0; show('heard', { text, final: true }); ear.sleep();
+  clearTimeout(improveTimer); text = String(text).trim().slice(0, 4000); if (!text) return; if (asking) answer(false); hush(); follow = 0; show('heard', { text, final: true }); ear.sleep();
   const ab = abilities.match(text);
   if (ab) { thinking = true; acting = ab; state(); const c = job = new AbortController(), r = await abilities.run(ab, {}, { stop: c.signal }); thinking = false; acting = ''; memory.record({ said: text, how: 'own code', errors: r.error ? 1 : 0 }); if (c.signal.aborted) return state(); if (!r.error) { brain.note(`ran ${ab}`); if (r.text && r.text !== 'Done') say(r.text); else chime('ok'); return state(); } brain.note(`the ability "${ab}" failed: ${r.error}`); if (!brain.ready()) { say('That didn’t work this time.'); return state(); } }
   let r = null; try { r = await commands(text); } catch (e) { console.error(e); r = { say: `That didn’t work. ${String(e.message || '')}`.slice(0, 160) }; }

@@ -11,7 +11,7 @@ test('knows when you talk to it', () => {
   const L = makeListener(), h = (t, at = 0, o) => L.hear(t, at, o);
   assert.equal(h('Open Spotify.'), null); assert.deepEqual(h('Hey Jarvis, open Spotify.'), { cmd: 'open Spotify.' }); assert.deepEqual(h('Travis, what time is it?'), { cmd: 'what time is it?' }); assert.deepEqual(h('Open YouTube, Jarvis.'), { cmd: 'Open YouTube' });
   assert.equal(h('I like the movie service a lot.'), null); assert.deepEqual(h('Jarvis.', 1000), { wake: true }); assert.deepEqual(h('Meet John at 7:45.', 3000), { cmd: 'Meet John at 7:45.' }); assert.equal(h('something else', 20000), null);
-  assert.deepEqual(h('Jarvis, stop.', 30000), { stop: true }); assert.equal(h('Stop.', 60000), null);
+  assert.deepEqual(h('Jarvis, stop.', 30000), { stop: true }); assert.equal(h('Stop.', 60000), null); assert.deepEqual(h('Stop!', 60000, { busy: true }), { stop: true }); assert.equal(h('nice weather today', 60000, { busy: true }), null);
   L.speaking('I have opened YouTube and turned the volume down', 70000); assert.equal(h('opened YouTube and turned the volume', 69000), null); assert.deepEqual(h('Stop.', 69000), { stop: true }); assert.deepEqual(h('Jarvis open Netflix', 69500), { cmd: 'open Netflix' });
   assert.equal(h('Jarvis, open', 80000).more, true); assert.deepEqual(h('Netflix.', 81500), { cmd: 'open Netflix.' }); h('Jarvis, search for', 90000); assert.equal(L.flush(91000), null); assert.equal(L.flush(93000), 'search for');
   assert.deepEqual([yesNo('Yes, go ahead.'), yesNo('No.'), yesNo('No, don\'t do it'), yesNo('the weather'), yesNo("yes no wait")], [true, false, false, null, null]);
@@ -68,6 +68,10 @@ test('looks back, learns, and improves its own code', async () => {
     r => { const c = r.messages.at(-1).content; assert.ok(!c[1].is_error, c[1].content); assert.ok(c[2].is_error); return ['I can now start your music in one go.']; }]);
   await x.brain.run('put some music on'); x.win.log.length = 0; const got = await x.brain.improve(); assert.deepEqual(got.map(g => g.tool), ['learn_lesson', 'write_ability']); assert.deepEqual(await x.brain.improve(), []); assert.equal(x.said.join(''), 'Done.'); assert.deepEqual(x.win.log, []); assert.deepEqual(x.srv.problems, []);
   assert.equal(x.ab.match('Music time'), 'music time'); assert.equal((await x.ab.run('music time')).text, 'Music is on.'); assert.deepEqual(x.win.log.map(l => l.trim()), ['launch id:Spotify', 'key media_play_pause']); assert.match(x.memory.snapshot(), /media keys/); x.srv.close();
+});
+test('a new request in the middle of a review, or of a job, keeps the conversation in order', async () => {
+  const x = await setup([[['computer', 'screenshot']], [['computer', 'screenshot']], [['computer', 'screenshot']], ['One.'], async () => { x.brain.run('second').then(r => x.two = r); return [['learn_lesson', { lesson: 'L' }], ['learn_lesson', { lesson: 'M' }]]; }, ['Two.'], [['computer', 'wait', { duration: 20 }]], ['Four.']]);
+  await x.brain.run('first'); await x.brain.improve(); for (let i = 0; i < 40 && !x.two; i++) await sleep(50); assert.equal(x.two.say, 'Two.'); const three = x.brain.run('third'); await sleep(300); assert.equal((await x.brain.run('fourth')).say, 'Four.'); assert.deepEqual(await three, { stopped: true }); x.srv.close(); assert.deepEqual(x.srv.problems, []);
 });
 test('its own code is tried first, and a bad version is rolled back', async () => {
   const x = await setup([]); x.srv.close(); const w = (code, name = 'a') => x.ab.write({ name, when: 'x', code, why: 'y' });

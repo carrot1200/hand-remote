@@ -46,7 +46,7 @@ let modelP = null; const model = () => (modelP ||= (async () => {
 })().catch(e => { modelP = null; throw e; }));
 function frame(img, t) {
   frames++; lastFrame = t; let r;
-  try { r = rec.recognizeForVideo(img, t); errs = 0; } catch (e) { if (++errs === 10) { console.error(String(e)); errs = 0; noGpu = true; modelP = null; try { rec.close(); } catch {} startCam(); } return; }
+  try { r = rec.recognizeForVideo(img, t); errs = 0; lastFrame = performance.now(); } catch (e) { if (++errs === 10) { console.error(String(e)); errs = 0; noGpu = true; modelP = null; try { rec.close(); } catch {} startCam(); } return; }
   const lm = r.landmarks?.[0], g = r.gestures?.[0]?.[0]; if (lm) handAt = t; if (frames % 2) send('lm', lm ? lm.map(p => [p.x, p.y]) : null);
   hands.frame(t, lm, (img.displayWidth || 4) / (img.displayHeight || 3), g && [g.categoryName, g.score], r.handednesses?.[0]?.[0]?.categoryName);
 }

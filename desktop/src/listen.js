@@ -21,14 +21,14 @@ export function makeListener({ name = () => 'Jarvis', followUp = 8000 } = {}) {
     awake: now => now < awakeUntil,
     named: text => norm(text).split(' ').slice(0, 4).some(isName),
     // → { stop } | { wake } | { cmd } | { more } (unfinished sentence) | null (not for me)
-    hear(text, now, { answering = false } = {}) {
+    hear(text, now, { answering = false, busy = false } = {}) {
       const words = norm(text).split(' ').filter(Boolean); if (!words.length) return null;
       let i = 0; while (i < 2 && HEY.has(words[i])) i++;
       let named = false, rest = words;
       if (isName(words[i] || '')) { named = true; rest = words.slice(i + 1); }
       else if (words.length > 1 && isName(words.at(-1))) { named = true; rest = words.slice(0, -1); }
       const say = rest.join(' '), talking = now < speakingUntil;
-      if (STOP.test(say) && (named || talking || now < awakeUntil || answering)) { held = ''; return { stop: true }; }
+      if (STOP.test(say) && (named || busy || talking || now < awakeUntil || answering)) { held = ''; return { stop: true }; }
       if (!named && talking) { const S = new Set(spoken.split(' ')); const same = rest.filter(w => S.has(w)).length / rest.length; if (same > .5 || !answering) return null; }
       if (!named && !answering && now >= awakeUntil) return null;
       // Keep how it was written ("7:45", "John") but drop the name.

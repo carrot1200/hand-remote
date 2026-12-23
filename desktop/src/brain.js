@@ -47,10 +47,10 @@ Games
 ${memory}`;
 
 export function makeBrain({ key, baseURL, settings, tools, memory, abilities = () => '', context, on, spent }) {
-  let client = null, clientKey = '', msgs = [], system = '', model = '', lastAt = 0, size = 0, recent = [], notes = [], plain = false, running = null;
+  let client = null, clientKey = '', msgs = [], system = '', model = '', lastAt = 0, size = 0, recent = [], notes = [], plain = false, running = null, last = Promise.resolve();
   const api = () => { const k = key(); if (!k) return null; if (k !== clientKey) { client = new Anthropic({ apiKey: k, baseURL, maxRetries: 3, timeout: 180000 }); clientKey = k; } return client; };
   const fresh = () => { msgs = []; size = 0; const S = settings(); model = S.model in MODELS ? S.model : 'claude-opus-5-6'; system = RULES({ name: S.name, callMe: S.callMe, v: tools.view(), memory: [memory.snapshot(), abilities()].filter(Boolean).join('\n\n') }); };
-  const defs = () => [{ type: 'computer_toolset_20260801' }, ...WIRE, { type: 'web_search_20260318', name: 'web_search', max_uses: 5 }, { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5 }];
+  const defs = () => [{ type: 'computer_toolset_20260801' }, ...WIRE, ...(plain ? [] : [{ type: 'web_search_20260318', name: 'web_search', max_uses: 5 }, { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5 }])];
   function request() {
     const r = { model, max_tokens: 16000, system, messages: msgs, tools: defs(), thinking: { type: 'adaptive', display: 'updates' }, output_config: { effort: settings().effort || 'low' }, cache_control: { type: 'ephemeral' }, betas: ['thinking-display-updates-2026-08-18', 'compact-2026-01-12'], context_management: { edits: [{ type: 'compact_20260112' }] } };
     if (!/haiku/.test(model)) { r.betas.push('server-side-fallback-2026-07-01'); r.fallbacks = 'default'; }
@@ -59,17 +59,19 @@ export function makeBrain({ key, baseURL, settings, tools, memory, abilities = (
   }
   async function turn(signal, quiet) {
     for (let n = 0; ; n++) {
-      let spoke = false;
+      let spoke = false, note = '';
       try {
         const st = api().beta.messages.stream(request(), { signal });
         st.on('streamEvent', e => {
-          if (quiet || e.type !== 'content_block_delta') return;
-          if (e.delta.type === 'text_delta') { spoke = true; on.text(e.delta.text); } else if (e.delta.type === 'thinking_delta' && e.delta.thinking) on.update(e.delta.thinking);
+          if (quiet) return;
+          if (e.type === 'content_block_start') note = ''; if (e.type === 'content_block_stop' && note.trim()) on.update(note.trim());
+          if (e.type === 'content_block_delta') { if (e.delta.type === 'text_delta') { spoke = true; on.text(e.delta.text); } else if (e.delta.type === 'thinking_delta') note += e.delta.thinking; }
         });
         return await st.finalMessage();
       } catch (e) {
         // One of the optional extras isn't accepted for this account: carry on without them.
         if (e instanceof Anthropic.BadRequestError && !plain && !spoke) { plain = true; continue; }
+        if (e instanceof Anthropic.BadRequestError) plain = false; // it wasn't the extras
         if (!(e instanceof Anthropic.APIError) && !signal.aborted && !spoke && n < 2) continue; // a broken stream
         throw e;
       }
@@ -84,8 +86,8 @@ export function makeBrain({ key, baseURL, settings, tools, memory, abilities = (
   let worth = null; // the last task, if it's worth looking back at
   // Looking back: what would make this quicker or better next time? Quiet, cheap (it continues the same conversation), and
   // it stops the moment you say something. Uses at most a fifth of the monthly limit.
-  async function review() {
-    const S = settings(), w = worth, signal = running.signal; worth = null;
+  async function review(signal) {
+    const S = settings(), w = worth; worth = null;
     if (!w || !S.improve || !api() || !msgs.length || msgs.at(-1).role !== 'assistant' || S.limit > 0 && spent.review() >= S.limit / 5) return [];
     msgs.push({ role: 'user', content: [{ type: 'text', text: `<review>\nThis app is asking, not the user. They hear none of this. That task took ${w.steps} steps and ${w.secs} seconds, with ${w.errors} errors${w.note ? ` (${w.note})` : ''}.\nHow your last tasks went:\n${memory.recent(12)}\nWhat should be different next time? Save only what will really help: a skill, an ability, a better version of one, a lesson, or a fact. Often that is nothing. Then answer with one short line in plain words about what you improved, or "nothing".\n</review>` }] });
     const got = [];
@@ -99,8 +101,8 @@ export function makeBrain({ key, baseURL, settings, tools, memory, abilities = (
     return got;
   }
 
-  async function ask(text) {
-    const S = settings(), signal = running.signal;
+  async function ask(text, signal) {
+    const S = settings();
     if (!api()) return { say: 'I need a Claude key for that. You can add one in settings.', needKey: true };
     if (S.limit > 0 && spent.get() >= S.limit) return { say: `You’ve reached the ${S.limit} dollar limit you set for this month. You can raise it in settings.` };
     const old = msgs.length && (Date.now() - lastAt > 30 * 60000 || size > 120000 || S.model !== model);
@@ -136,16 +138,19 @@ export function makeBrain({ key, baseURL, settings, tools, memory, abilities = (
     }
     return { say: 'I’ve taken eighty steps on this and it isn’t finished. Should I keep going?' };
   }
+  // One thing at a time: a new request stops the one before it, and starts when that has let go of the conversation.
+  async function alone(f) {
+    running?.abort(); const before = last, my = running = new AbortController(); let free; last = new Promise(r => { free = r; });
+    try { await before; return await f(my.signal); } finally { if (running === my) running = null; free(); }
+  }
   return {
     ready: () => !!key(), busy: () => !!running,
-    async run(text) {
-      running?.abort(); const my = running = new AbortController();
-      try { return await ask(text); }
-      catch (e) { close('Not run.'); if (my.signal.aborted) return { stopped: true }; console.error('brain:', e?.status || '', e?.message); if (e instanceof Anthropic.BadRequestError) msgs = []; return { say: explain(e) }; }
-      finally { if (running === my) running = null; }
-    },
+    run: text => alone(async signal => {
+      try { return signal.aborted ? { stopped: true } : await ask(text, signal); }
+      catch (e) { close('Not run.'); if (signal.aborted) return { stopped: true }; console.error('brain:', e?.status || '', e?.message); if (e instanceof Anthropic.BadRequestError) msgs = []; return { say: explain(e) }; }
+    }),
     // Call when nothing has happened for a while. → what it changed about itself
-    async improve() { if (running || !worth) return []; const my = running = new AbortController(); try { return await review(); } catch (e) { close('Not run.'); if (!my.signal.aborted) console.error('review:', e?.message); return []; } finally { if (running === my) running = null; } },
+    improve: () => running || !worth ? Promise.resolve([]) : alone(async signal => { try { return await review(signal); } catch (e) { close('Not run.'); if (!signal.aborted) console.error('review:', e?.message); return []; } }),
     stop() { const was = !!running; running?.abort(); return was; },
     note(t) { notes.push(t); notes = notes.slice(-8); }, reset() { msgs = []; recent = []; },
     // Does this key work? Free: only asks for the model's details.

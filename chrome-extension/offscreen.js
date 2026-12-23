@@ -71,7 +71,7 @@ let frames = 0, lastFrame = 0, handAt = 0;
 function process(img, t) {
   frames++; lastFrame = t;
   let r;
-  try { r = rec.recognizeForVideo(img, t); errs = 0; } catch (e) {
+  try { r = rec.recognizeForVideo(img, t); errs = 0; lastFrame = performance.now(); } catch (e) {
     // The graphics card can drop the tracker (after sleep, for example): start it again without the card.
     if (++errs === 10) { console.error(e); errs = 0; noGpu = true; modelP = null; try { rec.close(); } catch {} restartCam(); }
     return;
