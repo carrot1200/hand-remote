@@ -165,7 +165,7 @@ export function makeBrain({ key, baseURL, settings, tools, memory, abilities = (
     const about = [context(), notes.length && `Done just now without you: ${notes.join('; ')}`, own(text), first && said && `The last things said before this conversation:\n${said}`].filter(Boolean).join('\n'); notes = [];
     if (msgs.at(-1)?.role === 'user') msgs.push({ role: 'assistant', content: [{ type: 'text', text: '(stopped)' }] });
     msgs.push({ role: 'user', content: [{ type: 'text', text: `<situation>\n${about}\n</situation>` }, { type: 'text', text }] });
-    recent.push({ who: 'They', text }); let out = '', errors = 0, same = '', again = 0, nudged = false; const used = [], t0 = Date.now(); worth = null;
+    recent.push({ who: 'They', text }); let out = '', errors = 0, same = '', again = 0, nudged = false; const typed = new Set(); const used = [], t0 = Date.now(); worth = null;
     const done = (steps, note) => { const w = { said: text, how: 'done by you', steps, secs: Math.round((Date.now() - t0) / 1000), errors, note }; memory.record(w); if (steps >= (isFree ? 1 : 3) || errors || note) worth = w; };
     const wrong = /^(no\b|wrong|not that|that's not|that isn't|i said|i meant|you didn't|it didn't|that didn't|try again)/i.test(text) ? 'they were correcting you' : '';
     for (let step = 0; step < (isFree ? 40 : 80); step++) {
@@ -188,6 +188,7 @@ export function makeBrain({ key, baseURL, settings, tools, memory, abilities = (
         if (signal.aborted) { res.push(result(b, 'Not run: the user said stop.', true)); continue; }
         if (computer && failed) { res.push(result(b, 'Not executed: an earlier computer action in this turn failed.', true)); continue; }
         const sig = b.name + JSON.stringify(b.input); again = sig === same ? again + 1 : 0; same = sig; if (isFree && again >= 2) { res.push(result(b, 'You just did exactly this. Do something else, or tell them what is wrong.', true)); errors++; continue; }
+        if (isFree && b.name === 'type' && String(b.input.text || '').length > 12) { if (typed.has(sig)) { res.push(result(b, 'You already typed exactly this a moment ago, so it is not typed again. Look at the window again if you are not sure it is there.', true)); continue; } typed.add(sig); }
         on.step(b.name, b.input, computer);
         const r = await tools.run(b.name, b.input, { computer, stop: signal, loose: isFree }); used.push({ name: b.name, input: b.input }); if (r.is_error) { errors++; if (computer) failed = true; }
         res.push(result(b, r.content, r.is_error));

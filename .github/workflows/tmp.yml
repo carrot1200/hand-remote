@@ -12,9 +12,3 @@ jobs:
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: |
           echo "=== see"; node --test test/windows/see.test.js
-      - if: always()
-        run: |
-          echo "=== models"; node -e "for (const m of require('./free-models.json').models) fetch('https://registry.ollama.ai/v2/library/' + m.name.replace(':', '/manifests/')).then(r => r.json()).then(j => console.log('model', m.name, ((j.layers || []).reduce((a, l) => a + l.size, 0) / 1e9).toFixed(2), 'GB, listed as', m.gb, (j.config || {}).digest))"
-      - if: always()
-        run: |
-          echo "=== web"; node --input-type=module -e "import * as w from './src/web.js'; for (const q of ['how do octopuses change color', 'weather in Lisbon tomorrow', 'how large language models work']) { const L = await w.search(q).catch(e => (console.log('ERR', e.message), [])); console.log(q, L.length, JSON.stringify(L.slice(0, 2))); if (L[0]) console.log((await w.read(L[0].url).catch(e => 'ERR ' + e.message)).slice(0, 300).replace(/\n/g, ' | ')); }"
