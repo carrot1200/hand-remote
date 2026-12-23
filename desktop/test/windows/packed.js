@@ -1,0 +1,36 @@
+// The finished, packaged app on real Windows: hears a spoken request, opens a real app, types, pinch-clicks with the ring,
+// takes a picture without itself in it, asks before risky things, and runs its own code in the locked box.
+import test from 'node:test'; import assert from 'node:assert'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawnSync } from 'node:child_process';
+import { _electron } from 'playwright-core'; import { mockClaude } from '../fakes.js'; import * as win from '../../src/win.js';
+const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 20000) => { const e = Date.now() + ms; while (Date.now() < e) { const r = await f(); if (r) return r; await sleep(200); } return null; };
+const here = import.meta.dirname, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hrw-')), wav = path.join(dir, 'mic.wav'), data = path.join(dir, 'data'); fs.mkdirSync(data);
+const jpg = (n, b) => console.log(`IMG ${n} ${b.toString('base64')}`);
+test('the finished app on Windows', async t => {
+  const r = spawnSync(process.execPath, [path.join(here, '../speak-file.js'), wav, '10', 'Jarvis, open Notepad.', '120'], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr);
+  fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ ready: true, handsOn: false, limit: 10 })); const shots = [];
+  const lastImage = r => { for (const c of r.messages.at(-1).content) for (const x of Array.isArray(c.content) ? c.content : []) if (x.type === 'image') shots.push(Buffer.from(x.source.data, 'base64')); };
+  const srv = await mockClaude([[['computer', 'screenshot'], ['windows', { action: 'list' }]], r => { lastImage(r); return [['computer', 'type', { text: 'Typed by the brain. ' }], ['powershell', { command: 'Get-Date', why: 'x' }], ['powershell', { command: `Set-Content '${path.join(dir, 'made.txt')}' yes`, why: 'Make a small file' }]]; }, ['All done.'],
+    [['write_ability', { name: 'two plus two', when: 'test', phrases: ['quick sums'], code: "const w = await use('windows', { action: 'list' }); let env = 'none'; try { env = typeof require + typeof process; } catch {} let net = 'blocked'; try { await fetch('https://example.com'); net = 'OPEN'; } catch {} return `${2 + 2} ${env} ${net} ${w.includes('Notepad')}`;", why: 'x' }]], ['Learned.']]);
+  const exe = path.join(here, '../../dist/win-unpacked/HandRemoteDesktop.exe'); assert.ok(fs.existsSync(exe));
+  const app = await _electron.launch({ executablePath: exe, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`], env: { ...process.env, HR_TEST: '1', HR_DATA: data, HR_CLAUDE: srv.url }, timeout: 60000 });
+  const log = []; for (const s of [app.process().stdout, app.process().stderr]) s.on('data', d => { log.push(String(d)); process.stdout.write('  app: ' + String(d).slice(0, 300)); }); t.after(async () => { await app.close().catch(() => {}); srv.close(); });
+  const pages = await until(() => { const L = Object.fromEntries(app.windows().map(w => [w.url().split('/').pop().replace('.html', ''), w])); return L.hud && L.overlay && L.engine ? L : null; }, 40000); assert.ok(pages, 'windows of the app'); const { hud, overlay, engine } = pages, text = () => hud.evaluate(() => document.getElementById('feed').innerText), cmd = c => hud.evaluate(c => hr.send('command', c), c);
+  const real = (what, on) => app.evaluate(({ BrowserWindow }, [w, on]) => BrowserWindow.getAllWindows().find(x => x.webContents.getURL().includes(w)).setContentProtection(on), [what, on]);
+  await sleep(4000); { const { w, h } = win.size(), s = win.grab(0, 0, w, h); const j = await app.evaluate(({ nativeImage }, [b, w, h]) => nativeImage.createFromBitmap(Buffer.from(b, 'base64'), { width: w, height: h }).toJPEG(70).toString('base64'), [Buffer.from(s.data).toString('base64'), w, h]); jpg('hud', Buffer.from(j, 'base64')); }
+  await t.test('hears a request and opens Notepad', async () => { assert.ok(await until(() => win.windows().find(w => /Notepad/.test(w.title)), 45000), log.join('').slice(-600) + JSON.stringify(win.windows())); });
+  await sleep(2500);
+  await t.test('types into it', async () => { await cmd('type hello from the app'); await sleep(1500); console.log('front:', win.active().title); assert.match(win.active().title, /Notepad/); });
+  await t.test('sees the screen without itself, works, and asks before changing things', async () => {
+    assert.ok((await hud.evaluate(() => hr.ask('key', 'good'))).ok); await engine.evaluate(() => { hr.send('pointer', { x: .5, y: .5, dx: .01, dy: 0, down: false }); hr.send('pointer', { x: .5, y: .5, dx: 0, dy: 0, rest: true }); }); await sleep(500);
+    assert.ok(await overlay.evaluate(() => document.getElementById('ring').classList.contains('on'))); await cmd('please tidy my notes up in a clever way');
+    assert.ok(await until(() => overlay.evaluate(() => !document.getElementById('ask').hidden), 25000), await text()); assert.ok(!fs.existsSync(path.join(dir, 'made.txt'))); await overlay.evaluate(() => document.querySelector('#ask .yes').click());
+    assert.ok(await until(() => fs.existsSync(path.join(dir, 'made.txt')), 15000)); await until(async () => /All done/.test(await text())); assert.deepEqual(srv.problems, []); jpg('seen', shots[0]);
+    const px = await app.evaluate(({ nativeImage }, b) => { const i = nativeImage.createFromBuffer(Buffer.from(b, 'base64')), { width: w, height: h } = i.getSize(), d = i.toBitmap(); let n = 0; for (let y = h / 2 - 24 | 0; y < h / 2 + 24; y++) for (let x = w / 2 - 24 | 0; x < w / 2 + 24; x++) { const k = (y * w + x) * 4; if (d[k + 2] > 220 && d[k + 1] < 140 && d[k] < 120) n++; } return n; }, shots[0].toString('base64')); console.log('orange pixels where the ring is:', px); assert.ok(px < 5);
+  });
+  await t.test('a pinch clicks where the ring was left, even if the mouse moved', async () => {
+    const n = win.windows().find(w => /Notepad/.test(w.title)); win.show(n.h, 'maximize'); await win.focus(n.h); await sleep(600); const { w, h } = win.size(); const send = e => engine.evaluate(e => hr.send('pointer', e), e);
+    await send({ x: .4, y: .6, dx: .02, dy: .02 }); await send({ x: .4, y: .6, dx: 0, dy: 0, rest: true }); await sleep(300); win.move(5, 5); await sleep(200); await send({ x: .4, y: .6, dx: 0, dy: 0, click: true, down: true }); await sleep(80); await send({ x: .4, y: .6, dx: 0, dy: 0, release: true, rest: true }); await sleep(300); const c = win.cursor(); assert.ok(Math.abs(c.x - w * .4) < 3 && Math.abs(c.y - h * .6) < 3, JSON.stringify(c));
+  });
+  await t.test('its own code runs in a locked box', async () => { await cmd('learn quick sums for me, properly'); assert.ok(await until(async () => /Learned/.test(await text()), 20000), await text()); await cmd('quick sums'); const s = await until(async () => /4 \S+ \w+ \w+/.exec(await text())?.[0], 15000); console.log('own code said:', s); assert.equal(s, '4 undefinedundefined blocked true'); });
+  await t.test('quits', async () => { const p = app.process(); const gone = new Promise(r => p.on('exit', r)); app.evaluate(({ app }) => app.quit()).catch(() => {}); assert.ok(await Promise.race([gone.then(() => true), sleep(10000).then(() => false)])); });
+});

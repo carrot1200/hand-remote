@@ -1,0 +1,14 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Hand Remote</title><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="hud.css"></head><body>
+<header><b id="brand"></b><span id="status" role="status"></span><i></i><span id="cost"></span><button class="ic" id="gear" aria-label="Settings" title="Settings">⚙</button><button class="ic" id="small" aria-label="Shrink to the small core" title="Shrink to the small core">▁</button></header>
+<main>
+  <aside id="left">
+    <section id="clock"><time id="time"></time><span id="date"></span></section>
+    <section><h2>Computer</h2><div class="gauge"><span>Processor</span><canvas data-g="cpu"></canvas><b id="cpu"></b></div><div class="gauge"><span>Memory</span><canvas data-g="mem"></canvas><b id="mem"></b></div><div class="gauge" id="batRow" hidden><span>Battery</span><canvas data-g="bat"></canvas><b id="bat"></b></div></section>
+    <section id="handBox"><h2>Hands <button class="tg" id="handsOn" aria-pressed="false"></button></h2><div class="view"><video id="pv" muted playsinline></video><canvas id="cv"></canvas><p id="camMsg"></p></div><div id="hold"><span></span><i></i></div></section>
+  </aside>
+  <section id="center"><div id="core"></div><div id="talk"><p id="you" aria-live="polite"></p><p id="it" aria-live="polite"></p></div>
+    <form id="cmd"><button type="button" id="mic" title="Talk (Ctrl+Alt+J)">Talk</button><input id="text" autocomplete="off" aria-label="Type a request"><button type="button" id="stop" hidden>Stop</button></form></section>
+  <aside id="right"><nav><button id="tFeed" aria-pressed="true">Activity</button><button id="tLearn" aria-pressed="false">What it learned</button></nav><div id="feed"></div><div id="learn" hidden></div></aside>
+</main>
+<div id="ask" class="ask" hidden></div><div id="panel" hidden></div>
+<script type="module" src="hud.js"></script></body></html>

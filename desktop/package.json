@@ -10,9 +10,10 @@
   "scripts": {
     "prepare-ui": "node build/copy-hands.js",
     "start": "npm run prepare-ui && electron .",
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-timeout=20000 test/*.test.js",
     "test:win": "node --test --test-concurrency=1 test/windows/*.test.js",
-    "dist": "npm run prepare-ui && electron-builder --win --publish never"
+    "dist": "npm run prepare-ui && electron-builder --win --publish never",
+    "test:app": "node --test --test-timeout=240000 test/windows/packed.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
@@ -22,13 +23,49 @@
   },
   "devDependencies": {
     "electron": "45.8.2",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "playwright-core": "^1.56.1"
   },
   "build": {
     "appId": "io.github.carrot1200.handremote",
-    "files": ["src/**", "ui/**", "package.json"],
-    "asarUnpack": ["**/node_modules/koffi/**", "**/node_modules/@koromix/**", "**/node_modules/sherpa-onnx-*/**"],
-    "win": { "target": ["nsis"], "icon": "build/icon.png" },
-    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "HandRemoteDesktop-Setup.exe", "createDesktopShortcut": true }
+    "files": [
+      "src/**",
+      "ui/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/koffi/**",
+      "**/node_modules/@koromix/**",
+      "**/node_modules/sherpa-onnx-*/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png",
+      "executableName": "HandRemoteDesktop"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "HandRemoteDesktop-Setup.exe",
+      "createDesktopShortcut": true,
+      "runAfterFinish": true,
+      "shortcutName": "Hand Remote Desktop"
+    },
+    "extraResources": [
+      {
+        "from": "models",
+        "to": "models",
+        "filter": [
+          "**/*",
+          "!ok2"
+        ]
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "normal"
   }
 }

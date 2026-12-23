@@ -10,6 +10,7 @@ function show() {
   for (const k of ['bubble', 'toasts', 'locked']) $(k).checked = S[k];
 }
 show();
+chrome.runtime.sendMessage({ type: 'app' }).then(a => { if (a) $('status').textContent = 'Your desktop app is watching your hands. Its moves work on videos here too.'; });
 
 $('power').onclick = async () => {
   S.enabled = !S.enabled; show();

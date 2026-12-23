@@ -1,4 +1,4 @@
-import { getSettings } from './shared.js';
+import { getSettings, ACTS } from './shared.js';
 
 // The camera runs in a hidden "offscreen" page so it keeps working whatever tab you're watching.
 async function hasCamPage() {
@@ -16,17 +16,18 @@ async function openCamPage() {
 async function closeCamPage() { await opening; if (await hasCamPage()) await chrome.offscreen.closeDocument(); }
 
 // Run on/off changes one at a time, so quick double presses can't leave the camera on.
-let chain = Promise.resolve();
+let chain = Promise.resolve(), appHands = false;
 const serial = f => (chain = chain.then(f, f));
 async function apply(on) {
   await chrome.storage.local.set({ enabled: on });
-  if (on) connectNative(); else disconnectNative();
-  await chrome.action.setBadgeText({ text: on ? 'ON' : '' });
+  const mine = on && !appHands; // the desktop app has the camera: leave the hands to it
+  if (mine) connectNative(); else { if (spot) toTabs({ type: 'pointer', on: false }); disconnectNative(); }
+  await chrome.action.setBadgeText({ text: appHands ? 'APP' : on ? 'ON' : '' });
   await chrome.action.setBadgeBackgroundColor({ color: '#ff6a4d' });
-  if (on) await openCamPage(); else await closeCamPage();
+  if (mine) await openCamPage(); else await closeCamPage();
 }
 const setEnabled = on => serial(() => apply(on));
-const restart = () => serial(async () => { await closeCamPage(); const S = await getSettings(); if (S.enabled) await openCamPage(); });
+const restart = () => serial(async () => { await closeCamPage(); const S = await getSettings(); if (S.enabled && !appHands) await openCamPage(); });
 // After Chrome starts, the extension is reloaded, or this script wakes up: carry on as it was. Read in turn, so a
 // "Turn on" that woke this script isn't undone by an older "off".
 serial(async () => apply((await getSettings()).enabled));
@@ -134,6 +135,24 @@ async function browserAct(m) {
   toTabs({ type: 'toast', e: m.e, text });
 }
 
+// ---- The Hand Remote desktop app, if it's running on this computer ----
+// It sends the names of moves ("intro", "fullscreen") so the player's own buttons get pressed. Nothing is sent to it.
+let pc = null;
+const again = () => serial(async () => apply((await getSettings()).enabled));
+function linkApp() {
+  if (pc) return;
+  const ws = pc = new WebSocket('ws://127.0.0.1:47831');
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type === 'hands' && m.on !== appHands) { appHands = !!m.on; again(); }
+    if (m.type === 'act' && Object.hasOwn(ACTS, m.act)) { const a = { type: 'act', act: m.act, e: '', step: Number(m.step) || 10 }; if (BROWSER[a.act]) browserAct(a); else toTabs(a); }
+  };
+  ws.onclose = () => { pc = null; if (appHands) { appHands = false; again(); } };
+}
+chrome.alarms.create('app', { periodInMinutes: .5 });
+chrome.alarms.onAlarm.addListener(linkApp);
+linkApp();
+
 async function openSettingsOnce() {
   const url = chrome.runtime.getURL('setup.html');
   const open = await chrome.runtime.getContexts({ contextTypes: ['TAB'] });
@@ -145,6 +164,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     case 'act': if (BROWSER[m.act]) browserAct(m); else toTabs(m); break;
     case 'status': case 'toast': toTabs(m); break;
     case 'pointer': pointer(m); break;
+    case 'app': reply(appHands); break;
     case 'nativeStatus': nativeStatus().then(reply); return true;
     case 'getSettings': getSettings().then(reply); return true;
     case 'setLocked': chrome.storage.local.set({ locked: m.locked }); break;

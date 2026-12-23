@@ -1,6 +1,8 @@
 // Everything that touches Windows itself: the mouse, the keyboard, the screen's pixels, windows, apps and the volume.
 import koffi from 'koffi';
 import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { parseKeys } from './keys.js';
 
 const u = koffi.load('user32.dll'), g = koffi.load('gdi32.dll');
@@ -22,6 +24,7 @@ const f = {
   IsWindowVisible: u.func('bool __stdcall IsWindowVisible(intptr_t h)'),
   IsIconic: u.func('bool __stdcall IsIconic(intptr_t h)'),
   GetWindowTextW: u.func('int __stdcall GetWindowTextW(intptr_t h, _Out_ uint16_t *buf, int n)'),
+  GetClassNameW: u.func('int __stdcall GetClassNameW(intptr_t h, _Out_ uint16_t *buf, int n)'),
   GetWindowLongW: u.func('long __stdcall GetWindowLongW(intptr_t h, int i)'),
   GetWindow: u.func('intptr_t __stdcall GetWindow(intptr_t h, uint32 c)'),
   GetForegroundWindow: u.func('intptr_t __stdcall GetForegroundWindow()'),
@@ -111,7 +114,8 @@ export function letGo() { for (const k of [...downKeys.values()]) try { release(
 // ---- Windows ----
 const title = h => { const b = Buffer.alloc(1024); const n = f.GetWindowTextW(h, b, 512); return b.toString('utf16le', 0, n * 2); };
 const pidOf = h => { const p = [0]; f.GetWindowThreadProcessId(h, p); return p[0]; };
-export const active = () => { const h = f.GetForegroundWindow(); return { h, title: h ? title(h) : '', pid: h ? pidOf(h) : 0 }; };
+const cls = h => { const b = Buffer.alloc(512), n = f.GetClassNameW(h, b, 256); return b.toString('utf16le', 0, n * 2); };
+export const active = () => { const h = f.GetForegroundWindow(); return h ? { h, title: title(h), pid: pidOf(h), cls: cls(h) } : { h: 0, title: '', pid: 0, cls: '' }; };
 export function windows() {
   const out = [];
   f.EnumWindows(h => { if (f.IsWindowVisible(h) && !f.GetWindow(h, 4) && !(f.GetWindowLongW(h, -20) & 0x80)) { const t = title(h); if (t && t !== 'Program Manager') out.push({ h, title: t, minimized: f.IsIconic(h), pid: pidOf(h) }); } return true; }, 0);
@@ -151,4 +155,7 @@ export async function listApps(again) {
   return apps;
 }
 export const launch = id => spawn('explorer.exe', ['shell:AppsFolder\\' + id], { detached: true, stdio: 'ignore' }).unref();
+const E = process.env, CHROME = [E.ProgramFiles, E['ProgramFiles(x86)'], E.LOCALAPPDATA].filter(Boolean).map(d => path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'));
+// Opens a web page in Chrome (where the Hand Remote extension lives). False if Chrome isn't installed.
+export function chrome(url) { const p = CHROME.find(x => fs.existsSync(x)); if (!p) return false; spawn(p, [url], { detached: true, stdio: 'ignore' }).unref(); return true; }
 export const brightness = p => powershell(`(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop) | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=[uint32]1;Brightness=[byte]${Math.round(Math.min(100, Math.max(0, p)))}} | Out-Null`);
