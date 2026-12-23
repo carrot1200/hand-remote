@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
       - run: |
-          npm ci --no-audit --no-fund & npm_pid=$!; curl -fsSL --retry 4 -o "$RUNNER_TEMP/ollama.zip" https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip && mkdir -p "$LOCALAPPDATA/Programs/Ollama" && unzip -q "$RUNNER_TEMP/ollama.zip" -d "$LOCALAPPDATA/Programs/Ollama" -x '*cuda*' '*vulkan*' '*mlx*'; wait $npm_pid
+          npm ci --no-audit --no-fund & npm_pid=$!; curl -fsSL --retry 4 -o "$RUNNER_TEMP/ollama.zip" https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip && mkdir -p "$LOCALAPPDATA/Programs/Ollama" && /c/Windows/System32/tar.exe -xf "$(cygpath -w "$RUNNER_TEMP/ollama.zip")" -C "$(cygpath -w "$LOCALAPPDATA/Programs/Ollama")" --exclude '*cuda*' --exclude '*vulkan*' --exclude '*mlx*'; wait $npm_pid
       - run: |
           ("$LOCALAPPDATA/Programs/Ollama/ollama.exe" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ; sleep 5; "$LOCALAPPDATA/Programs/Ollama/ollama.exe" pull qwen3.5:4b 2>&1 | tail -c 200; for t in qwen3.5 qwen3.6 qwen3.7 qwen3.8 qwen4 gemma4 gemma5; do echo "$t $(curl -s https://registry.ollama.ai/v2/library/$t/manifests/latest | head -c 80)"; done; for t in 2b 4b 9b 27b; do echo "size $t $(curl -s https://registry.ollama.ai/v2/library/qwen3.5/manifests/$t | grep -o '"size":[0-9]*' | cut -d: -f2 | paste -sd+ | bc)"; done; powershell -c "Get-Process ollama | Stop-Process"
       - run: npm run prepare-ui

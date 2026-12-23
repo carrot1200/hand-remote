@@ -57,11 +57,16 @@ export function check(schema, v, at = 'input') {
 }
 
 // Only commands made of nothing but "show me" parts run without asking.
-const READS = /^(get-(?!credential|clipboard)[a-z]+|test-(path|connection|netconnection)|select-object|select|where-object|where|sort-object|sort|measure-object|measure|group-object|format-(list|table|wide)|ft|fl|out-string|convertto-(json|csv)|select-string|resolve-path|ls|dir|gci|cat|gc|type|pwd|gps|hostname|whoami|ipconfig|systeminfo|tasklist|write-output|echo|date)$/i;
+const READS = /^(get-(?![a-z]*(credential|clipboard|secret|password))[a-z]+|test-(path|connection|netconnection)|select-object|select|where-object|where|sort-object|sort|measure-object|measure|group-object|format-(list|table|wide)|ft|fl|out-string|convertto-(json|csv)|select-string|resolve-path|ls|dir|gci|cat|gc|type|pwd|gps|hostname|whoami|ipconfig|systeminfo|tasklist|write-output|echo|date)$/i;
 export function onlyReads(cmd) {
-  const c = String(cmd).replace(/'[^']*'/g, "''"); // plain quoted text can't run anything
-  if (/[`;&{}<>\n\r=]|\$\(|@\(|\(|::|\.\w+\(|"[^"]*\$[^"]*"/.test(c.replace(/\$env:\w+/gi, ''))) return false;
-  if (/\s-(outvariable|ov|pipelinevariable|pv|errorvariable|ev)\b/i.test(c) || /ipconfig\s+\/(?!all)/i.test(c)) return false;
+  // One line, plain quotes only (PowerShell also takes curly ones), and nothing from another computer.
+  if (/[\x00-\x08\x0a-\x1f\x7f\x85\u2018-\u201f\u2028\u2029]/.test(cmd) || /(^|[\s'"])[\\/]{2}/.test(cmd)) return false;
+  // Quoted text can't run anything, unless it has $ or ` in it. Read left to right, so a quote inside a quote can't hide a command.
+  let c = String(cmd).replace(/'[^']*'|"[^"]*"/g, m => m[0] === "'" ? "''" : /[`$]/.test(m.replace(/\$env:\w+/gi, '')) ? '`' : '""').replace(/\$env:\w+/gi, 'X');
+  if (/['"]/.test(c.replace(/''|""/g, ''))) return false;
+  // A filter that only compares: Where-Object { $_.Name -eq "C" }
+  const one = String.raw`\$_\.\w+ +-(?:eq|ne|gt|lt|ge|le|like|notlike) +(?:""|''|[\w.]+)`; c = c.replace(new RegExp(String.raw`\{ *${one}(?: +-(?:and|or) +${one})* *\}`, 'gi'), 'X');
+  if (/[`;&{}<>=()$]|::/.test(c) || /\s-(outvariable|ov|pipelinevariable|pv|errorvariable|ev)\b/i.test(c) || /ipconfig\s+\/(?!all)/i.test(c)) return false;
   return c.split('|').every(p => READS.test(p.trim().split(/\s+/)[0] || ''));
 }
 const RUNS = /\.(exe|msi|bat|cmd|ps1|vbs|vbe|js|jse|wsf|scr|com|reg|lnk|url|hta|jar|cpl|msc|appx|msix|py)$/i;

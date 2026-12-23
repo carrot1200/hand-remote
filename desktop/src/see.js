@@ -15,9 +15,9 @@ function Row($e) { $r = $e.Cached.BoundingRectangle; if ($r.IsEmpty -or $r.Width
   return ,@($t, $n, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height, [int]$e.Cached.IsEnabled, $v, [int]$e.Cached.HasKeyboardFocus) }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $o = @{ id = 0 }
-  try { $q = $line | ConvertFrom-Json; $o.id = $q.id; $k = $c.Activate()
+  try { $q = $line | ConvertFrom-Json; $o.id = $q.id; if ($q.h) { $root = $A::FromHandle([IntPtr][long]$q.h); $b = $root.Current.BoundingRectangle }; $k = $c.Activate()
     try {
-      if ($q.h) { $root = $A::FromHandle([IntPtr][long]$q.h); $b = $root.Cached.BoundingRectangle; if (-not $b.IsEmpty) { $o.box = @([int]$b.X, [int]$b.Y, [int]$b.Width, [int]$b.Height) }
+      if ($q.h) { if (-not $b.IsEmpty) { $o.box = @([int]$b.X, [int]$b.Y, [int]$b.Width, [int]$b.Height) }
         $L = New-Object Collections.ArrayList; $w = [Diagnostics.Stopwatch]::StartNew(); foreach ($e in $root.FindAll('Descendants', $on)) { $r = Row $e; if ($r) { [void]$L.Add($r) }; if ($L.Count -ge 1500 -or $w.ElapsedMilliseconds -gt 6000) { break } }; $o.rows = $L }
       else { $e = $A::FromPoint((New-Object Windows.Point $q.x, $q.y)); $o.rows = @(,(Row $e)) }
     } finally { $k.Dispose() }

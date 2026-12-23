@@ -64,7 +64,7 @@ const SHORT = ({ name, callMe, memory, eyes }) => `You are ${name}, a voice assi
 - Right before anything that buys, pays, sends, posts, deletes, installs or changes an account: ask_permission. One yes covers one step.
 - Never type passwords, card numbers or codes. Let them do that part.
 - They speak through a microphone, so expect misheard words.
-- When they tell you something lasting about themselves or correct you: remember. When a task took some working out: learn_skill. When something will be asked again: write_ability.
+- When they tell you something lasting about themselves, their family or their things, or correct you: use remember first, then answer. Nothing is remembered unless you use the tool. When a task took some working out: learn_skill. When something will be asked again: write_ability.
 - Don't play for them in online competitive games: it gets accounts banned.
 
 ${memory}`;
@@ -164,7 +164,7 @@ export function makeBrain({ key, baseURL, settings, tools, memory, abilities = (
     const about = [context(), notes.length && `Done just now without you: ${notes.join('; ')}`, own(text), first && said && `The last things said before this conversation:\n${said}`].filter(Boolean).join('\n'); notes = [];
     if (msgs.at(-1)?.role === 'user') msgs.push({ role: 'assistant', content: [{ type: 'text', text: '(stopped)' }] });
     msgs.push({ role: 'user', content: [{ type: 'text', text: `<situation>\n${about}\n</situation>` }, { type: 'text', text }] });
-    recent.push({ who: 'They', text }); let out = '', errors = 0, same = '', again = 0; const used = [], t0 = Date.now(); worth = null;
+    recent.push({ who: 'They', text }); let out = '', errors = 0, same = '', again = 0, nudged = false; const used = [], t0 = Date.now(); worth = null;
     const done = (steps, note) => { const w = { said: text, how: 'done by you', steps, secs: Math.round((Date.now() - t0) / 1000), errors, note }; memory.record(w); if (steps >= (isFree ? 1 : 3) || errors || note) worth = w; };
     const wrong = /^(no\b|wrong|not that|that's not|that isn't|i said|i meant|you didn't|it didn't|that didn't|try again)/i.test(text) ? 'they were correcting you' : '';
     for (let step = 0; step < (isFree ? 40 : 80); step++) {
@@ -175,6 +175,11 @@ export function makeBrain({ key, baseURL, settings, tools, memory, abilities = (
       out = m.content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim() || out;
       if (m.stop_reason === 'pause_turn') continue;
       const uses = m.content.filter(b => b.type === 'tool_use');
+      // Small models sometimes only say they did it. Nothing they claim counts until a tool really ran.
+      if (isFree && !used.length && !nudged && m.stop_reason === 'end_turn') {
+        const kept = /\b(noted|(i['’]ll|i will|i['’]ve|i have) (remember|keep|note|save|made a note|added that)|(remembered|saved) (that|it))/i.test(out), did = /^(okay[,.]? |all right[,.]? |sure[,.]? )?(done\b|(i['’]ve|i have|i) (just )?(opened|closed|set|turned|started|sent|typed|written|wrote|clicked|moved|deleted|created|changed|played|paused)\b)/i.test(out);
+        if (kept || did) { nudged = true; msgs.push({ role: 'user', content: [{ type: 'text', text: kept ? '(From the app: nothing is saved yet. Use the remember tool for it now.)' : '(From the app: you used no tool, so nothing has happened. Do it now with your tools, or say that you can’t.)' }] }); if (!kept) continue; const q = await turn(signal, true); if (q.content.length) msgs.push({ role: 'assistant', content: q.content }); const u = q.content.filter(b => b.type === 'tool_use'), rs = []; for (const b of u) { const r = b.name === 'remember' ? await tools.run(b.name, b.input, { stop: signal, loose: true }) : { content: 'Not now.', is_error: true }; rs.push(result(b, r.content, r.is_error)); } if (rs.length) msgs.push({ role: 'user', content: rs }); }
+      }
       if (m.stop_reason !== 'tool_use') { close('Not run: the message was cut off.'); done(step, wrong); recent.push({ who: 'You', text: out }); recent = recent.slice(-12); if (m.stop_reason === 'max_tokens') return { say: out || 'That got too long. Can you ask for a smaller part?', spoken: !!out }; return { say: out, spoken: true, used: errors ? [] : used }; }
       const res = []; let failed = false;
       for (const b of uses) {
