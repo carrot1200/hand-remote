@@ -4,7 +4,7 @@ An assistant for your Windows laptop that you talk to, type to, or control with 
 
 ## Install
 
-1. Download **[HandRemoteDesktop-Setup.exe](https://github.com/carrot1200/hand-remote/releases/latest/download/HandRemoteDesktop-Setup.exe)** (about 1 GB, because its voice and ears are inside).
+1. Download **[HandRemoteDesktop-Setup.exe](https://github.com/carrot1200/hand-remote/releases/latest/download/HandRemoteDesktop-Setup.exe)** (about 680 MB, because its voice and ears are inside).
 2. Open it. Windows says it doesn't know the app, because it isn't signed with a paid certificate: click **More info**, then **Run anyway**.
 3. On the first screen, pick a name, a voice and your camera.
 4. Set up the free brain on the same screen: click **Get Ollama**, install it, come back, and click **Download** next to the model marked "best for this computer".
