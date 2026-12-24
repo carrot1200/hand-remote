@@ -76,12 +76,13 @@ let looking = false; async function better() {
   if (looking || !running || !now || now.best && now.how === 'live') return; looking = true; const my = runId;
   try { for (const d of camOrder(await list('videoinput'), S.camera, S.cameraName)) { if (d.deviceId === now.id && now.how === 'live') break; if (d.deviceId === now.id) { if (await moving(stream) === 'live') { now.how = 'live'; send('cam', { ok: true, name: now.name, note: '' }); break; } continue; } const c = await openOne(d, () => my === runId).catch(() => null); c?.stream.getTracks().forEach(t => t.stop()); if (c?.how === 'live' && my === runId) { startCam(); break; } } } catch {} looking = false;
 }
-setInterval(better, 15000);
+setInterval(better, 10000);
 // Your picture for the big screen. It goes from here, so the camera is only ever opened once.
 let look = false, picAt = 0, picBusy = false; const pc = new OffscreenCanvas(480, 360), px = pc.getContext('2d');
 function picture(img, t) { if (!look || picBusy || t - picAt < 60) return; picAt = t; picBusy = true; const h = Math.round(480 * img.displayHeight / img.displayWidth) || 360; if (pc.height !== h) pc.height = h; px.drawImage(img, 0, 0, 480, h); pc.convertToBlob({ type: 'image/jpeg', quality: .7 }).then(b => b.arrayBuffer()).then(b => { if (running && look) send('pic', new Uint8Array(b)); }).catch(() => {}).finally(() => { picBusy = false; }); }
 const sink = document.createElement('video'); sink.muted = true; document.body.append(sink); // some cameras only send pictures while something shows them
-setInterval(() => { if (running) send('cam', { ok: true, fps: frames, hand: performance.now() - handAt < 1000 }); frames = 0; if (running && performance.now() - lastFrame > 4000) lost('The camera froze'); }, 1000);
+let tick = performance.now(); setInterval(() => { const t = performance.now(); if (t - tick > 2500) lastFrame = t; tick = t; // it was busy itself, for example loading the hand model: that's not the camera's fault
+  if (running) send('cam', { ok: true, fps: frames, hand: performance.now() - handAt < 1000 }); frames = 0; if (running && performance.now() - lastFrame > 4000) lost('The camera froze'); }, 1000);
 let camSwap = null; navigator.mediaDevices.addEventListener('devicechange', () => { clearTimeout(camSwap); camSwap = setTimeout(() => { if (!S.handsOn) return; if (running) better(); else { wait = 2000; startCam(); } }, 800); });
 on((c, d) => {
   if (c === 'look') look = d; if (c === 'camera') { wait = 2000; startCam(); }
